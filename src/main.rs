@@ -122,9 +122,17 @@ struct IndexStats {
     total_elapsed: Duration,
 }
 
+#[derive(Clone, Serialize)]
+struct ServerStatus {
+    phase: String,
+    message: String,
+    indexed_count: usize,
+}
+
 struct AppState {
     db: Arc<Mutex<Connection>>,
-    text_model: Mutex<TextEmbedding>,
+    text_model: Arc<Mutex<Option<TextEmbedding>>>,
+    status: Arc<Mutex<ServerStatus>>,
 }
 
 thread_local! {
@@ -1360,6 +1368,11 @@ async fn handle_logo() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "image/png")], LOGO_PNG)
 }
 
+async fn handle_status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let st = state.status.lock().unwrap().clone();
+    Json(st)
+}
+
 async fn handle_search(
     State(state): State<Arc<AppState>>,
     Query(params): Query<SearchParams>,
@@ -1370,16 +1383,124 @@ async fn handle_search(
         return (StatusCode::OK, Json(Vec::<SearchResult>::new())).into_response();
     }
 
-    let mode = match params.mode.as_deref().unwrap_or("hybrid") {
+    let mut mode = match params.mode.as_deref().unwrap_or("hybrid") {
         m => match parse_search_mode(m) {
             Ok(parsed) => parsed,
             Err(e) => return (StatusCode::BAD_REQUEST, e.to_string()).into_response(),
         },
     };
 
+    // If CLIP text model is still loading in background, fall back to FTS5 OCR text search
+    let model_ready = state.text_model.lock().unwrap().is_some();
+    if !model_ready && mode == SearchMode::Hybrid {
+        mode = SearchMode::Text;
+    } else if !model_ready && mode == SearchMode::Visual {
+        return (StatusCode::OK, Json(Vec::<SearchResult>::new())).into_response();
+    }
+
     let state_clone = state.clone();
     let res = tokio::task::spawn_blocking(move || {
-        run_hybrid_search(&state_clone.db, Some(&state_clone.text_model), &q, mode, 15)
+        let model_guard = state_clone.text_model.lock().unwrap();
+        let text_model_ref = model_guard.as_ref();
+        // Run with pre-loaded model if available
+        let vec_hits = match mode {
+            SearchMode::Hybrid | SearchMode::Visual => {
+                if text_model_ref.is_some() {
+                    // TextEmbedding::embed requires &mut self, so we only hold lock briefly
+                    drop(model_guard);
+                    let mut guard = state_clone.text_model.lock().unwrap();
+                    let m = guard.as_mut().unwrap();
+                    let embs = m.embed(vec![q.as_str()], None)?;
+                    let query_emb = embs
+                        .into_iter()
+                        .next()
+                        .context("CLIP TextEmbedding returned empty result")?;
+                    drop(guard);
+                    if query_emb.len() != CLIP_DIM {
+                        bail!("Expected {CLIP_DIM}-dim query embedding, got {}", query_emb.len());
+                    }
+                    let conn = state_clone.db.lock().unwrap();
+                    let mut stmt = conn.prepare(
+                        "SELECT path, distance
+                         FROM images_vec
+                         WHERE embedding MATCH ?1 AND k = ?2
+                         ORDER BY distance",
+                    )?;
+                    let mut rows = stmt.query(params![query_emb.as_slice().as_bytes(), 30i64])?;
+                    let mut hits = Vec::new();
+                    let mut rank = 1usize;
+                    while let Some(row) = rows.next()? {
+                        hits.push(VecHit {
+                            path: row.get(0)?,
+                            rank,
+                        });
+                        rank += 1;
+                    }
+                    hits
+                } else {
+                    Vec::new()
+                }
+            }
+            SearchMode::Text => Vec::new(),
+        };
+
+        let fts_hits = match mode {
+            SearchMode::Hybrid | SearchMode::Text => {
+                let conn = state_clone.db.lock().unwrap();
+                query_fts(&conn, &q, 30)?
+            }
+            SearchMode::Visual => Vec::new(),
+        };
+
+        let mut by_path: HashMap<String, SearchResult> = HashMap::new();
+        for hit in fts_hits {
+            let rrf = 1.0 / (RRF_K + hit.rank as f64);
+            let filename = Path::new(&hit.path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&hit.path)
+                .to_string();
+            let entry = by_path.entry(hit.path.clone()).or_insert(SearchResult {
+                path: hit.path,
+                filename,
+                rrf_score: 0.0,
+                ocr_rank: None,
+                visual_rank: None,
+                snippet: None,
+            });
+            entry.rrf_score += rrf;
+            entry.ocr_rank = Some(hit.rank);
+            entry.snippet = Some(hit.snippet);
+        }
+
+        for hit in vec_hits {
+            let rrf = 1.0 / (RRF_K + hit.rank as f64);
+            let filename = Path::new(&hit.path)
+                .file_name()
+                .and_then(|n| n.to_str())
+                .unwrap_or(&hit.path)
+                .to_string();
+            let entry = by_path.entry(hit.path.clone()).or_insert(SearchResult {
+                path: hit.path,
+                filename,
+                rrf_score: 0.0,
+                ocr_rank: None,
+                visual_rank: None,
+                snippet: None,
+            });
+            entry.rrf_score += rrf;
+            entry.visual_rank = Some(hit.rank);
+        }
+
+        let mut results: Vec<SearchResult> = by_path.into_values().collect();
+        results.sort_by(|a, b| {
+            b.rrf_score
+                .partial_cmp(&a.rrf_score)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then_with(|| a.path.cmp(&b.path))
+        });
+        results.truncate(15);
+        Ok::<Vec<SearchResult>, anyhow::Error>(results)
     })
     .await;
 
@@ -1552,21 +1673,73 @@ fn cmd_serve(folder: &Path, port: u16, reuse_if_running: bool) -> Result<()> {
     }
 
     let conn = open_db()?;
+    let initial_count: usize = conn
+        .query_row("SELECT COUNT(*) FROM images", [], |r| r.get::<_, i64>(0))
+        .unwrap_or(0) as usize;
     let db = Arc::new(Mutex::new(conn));
-
-    println!("Loading CLIP models...");
-    let mut img_model = new_clip_image_model()?;
-    let text_model = new_clip_text_model()?;
-
-    println!("Running initial sync on {}...", folder.display());
-    let stats = index_folder_with_db(folder, &db, Some(&mut img_model), true)?;
-    print_index_summary(&stats);
-
-    spawn_watcher_thread(folder.to_path_buf(), db.clone(), img_model);
+    let text_model: Arc<Mutex<Option<TextEmbedding>>> = Arc::new(Mutex::new(None));
+    let status = Arc::new(Mutex::new(ServerStatus {
+        phase: "loading".to_string(),
+        message: "Loading CLIP models (first run downloads ~600 MB)...".to_string(),
+        indexed_count: initial_count,
+    }));
 
     let state = Arc::new(AppState {
-        db,
-        text_model: Mutex::new(text_model),
+        db: db.clone(),
+        text_model: text_model.clone(),
+        status: status.clone(),
+    });
+
+    let folder_bg = folder.to_path_buf();
+    std::thread::spawn(move || {
+        println!("Loading CLIP models...");
+        let mut img_model = match new_clip_image_model() {
+            Ok(m) => m,
+            Err(e) => {
+                let mut st = status.lock().unwrap();
+                st.phase = "error".to_string();
+                st.message = format!("CLIP image model error: {e:#}");
+                eprintln!("{}", st.message);
+                return;
+            }
+        };
+
+        match new_clip_text_model() {
+            Ok(tm) => {
+                *text_model.lock().unwrap() = Some(tm);
+            }
+            Err(e) => {
+                let mut st = status.lock().unwrap();
+                st.phase = "error".to_string();
+                st.message = format!("CLIP text model error: {e:#}");
+                eprintln!("{}", st.message);
+                return;
+            }
+        }
+
+        {
+            let mut st = status.lock().unwrap();
+            st.phase = "indexing".to_string();
+            st.message = format!("Indexing {}...", folder_bg.display());
+        }
+        println!("Running initial sync on {}...", folder_bg.display());
+        match index_folder_with_db(&folder_bg, &db, Some(&mut img_model), true) {
+            Ok(stats) => {
+                print_index_summary(&stats);
+                let mut st = status.lock().unwrap();
+                st.phase = "ready".to_string();
+                st.indexed_count = stats.images_found;
+                st.message = format!("Ready — {} screenshots indexed", stats.images_found);
+            }
+            Err(e) => {
+                let mut st = status.lock().unwrap();
+                st.phase = "error".to_string();
+                st.message = format!("Index error: {e:#}");
+                eprintln!("{}", st.message);
+            }
+        }
+
+        spawn_watcher_thread(folder_bg, db, img_model);
     });
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -1575,6 +1748,7 @@ fn cmd_serve(folder: &Path, port: u16, reuse_if_running: bool) -> Result<()> {
             .route("/", get(handle_root))
             .route("/favicon.ico", get(handle_favicon))
             .route("/logo.png", get(handle_logo))
+            .route("/api/status", get(handle_status))
             .route("/api/search", get(handle_search))
             .route("/api/image", get(handle_image))
             .route("/api/open", post(handle_open))

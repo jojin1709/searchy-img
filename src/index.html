@@ -402,6 +402,20 @@
     timer = setTimeout(runSearch, 150);
   }
 
+  async function pollStatus() {
+    try {
+      const res = await fetch('/api/status');
+      const st = await res.json();
+      if (!qEl.value.trim()) {
+        statusEl.textContent = st.message || 'Ready';
+      }
+      if (st.phase === 'loading' || st.phase === 'indexing') {
+        setTimeout(pollStatus, 1500);
+      }
+    } catch (_) {}
+  }
+  pollStatus();
+
   qEl.addEventListener('input', scheduleSearch);
   pills.forEach(p => {
     p.addEventListener('click', () => {
