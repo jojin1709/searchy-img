@@ -41,6 +41,8 @@ const DET_MODEL_NAME: &str = "text-detection.rten";
 const REC_MODEL_NAME: &str = "text-recognition.rten";
 const MODEL_BASE_URL: &str = "https://huggingface.co/robertknight/ocrs/resolve/main";
 const INDEX_HTML: &str = include_str!("index.html");
+const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
+const LOGO_PNG: &[u8] = include_bytes!("../docs/assets/logo.png");
 
 const SKIP_DIRS: &[&str] = &[
     "node_modules",
@@ -1350,6 +1352,14 @@ async fn handle_root() -> Html<&'static str> {
     Html(INDEX_HTML)
 }
 
+async fn handle_favicon() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "image/x-icon")], ICON_ICO)
+}
+
+async fn handle_logo() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "image/png")], LOGO_PNG)
+}
+
 async fn handle_search(
     State(state): State<Arc<AppState>>,
     Query(params): Query<SearchParams>,
@@ -1563,6 +1573,8 @@ fn cmd_serve(folder: &Path, port: u16, reuse_if_running: bool) -> Result<()> {
     rt.block_on(async move {
         let app = axum::Router::new()
             .route("/", get(handle_root))
+            .route("/favicon.ico", get(handle_favicon))
+            .route("/logo.png", get(handle_logo))
             .route("/api/search", get(handle_search))
             .route("/api/image", get(handle_image))
             .route("/api/open", post(handle_open))

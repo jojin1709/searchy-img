@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/logo.png" width="160" alt="SnapRecall Logo" />
+</p>
+
 <h1 align="center">SnapRecall</h1>
 
 <p align="center"><em>Instant, 100% offline screenshot search for Windows.</em></p>

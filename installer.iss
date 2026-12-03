@@ -16,6 +16,8 @@ DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 OutputDir=.
 OutputBaseFilename=SnapRecall-Setup
+SetupIconFile=assets\icon.ico
+UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -38,7 +40,7 @@ Source: "models\text-detection.rten"; DestDir: "{app}\models"; Flags: ignorevers
 Source: "models\text-recognition.rten"; DestDir: "{app}\models"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\SnapRecall"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
+Name: "{group}\SnapRecall"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Registry]
