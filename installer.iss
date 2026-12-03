@@ -1,11 +1,17 @@
 #define MyAppName "SearchyImg"
 #define MyAppVersion "0.1.0"
+#define MyAppPublisher "JOJIN JOHN"
+#define MyAppURL "https://github.com/jojin1709/searchy-img"
 #define MyAppExeName "searchy-img.exe"
 
 [Setup]
-AppId={{8E6BB530-AAC0-4A79-89EF-4DEA1DD91B73}
+AppId={{8E6BB530-AAC0-4A79-89EF-4dea1dd91b73}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
+AppPublisher={#MyAppPublisher}
+AppPublisherURL={#MyAppURL}
+AppSupportURL={#MyAppURL}/issues
+AppUpdatesURL={#MyAppURL}/releases
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 OutputDir=.

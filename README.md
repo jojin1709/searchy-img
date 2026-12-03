@@ -1,25 +1,63 @@
-# searchy-img
+<h1 align="center">searchy-img</h1>
 
-A fast, 100% local and offline hybrid screenshot search engine for Windows, written in Rust. Combines **OCR full-text search** with **CLIP visual similarity** using Reciprocal Rank Fusion (RRF), backed by SQLite FTS5 + `sqlite-vec` and a Spotlight-style Web UI with a live file watcher.
+<p align="center"><em>Instant, 100% offline screenshot search for Windows.</em></p>
+
+<p align="center"><em>A local hybrid OCR + CLIP visual screenshot search engine with a dark-mode Spotlight Web UI and live file watcher, built in pure Rust.</em></p>
+
+<p align="center">
+  <a href="https://github.com/jojin1709/searchy-img/releases/latest"><img src="https://img.shields.io/github/v/release/jojin1709/searchy-img?style=flat-square&color=0A84FF" alt="Latest Release"></a>
+  <a href="https://github.com/jojin1709/searchy-img/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/jojin1709/searchy-img/release.yml?style=flat-square&label=build" alt="Build"></a>
+  <a href="https://www.rust-lang.org"><img src="https://img.shields.io/badge/Built%20with-Rust-000000?style=flat-square&logo=rust" alt="Built with Rust"></a>
+  <a href="https://www.sqlite.org"><img src="https://img.shields.io/badge/Storage-SQLite%20FTS5%20%2B%20vec-003B57?style=flat-square&logo=sqlite" alt="SQLite"></a>
+  <br>
+  <a href="https://github.com/jojin1709/searchy-img"><img src="https://img.shields.io/github/stars/jojin1709/searchy-img?style=social" alt="GitHub stars"></a>
+  <a href="https://github.com/sponsors/jojin1709"><img src="https://img.shields.io/github/sponsors/jojin1709?style=social&label=Sponsor" alt="GitHub Sponsors"></a>
+</p>
+
+<p align="center">Pure Rust · 100% Offline · OCR (ocrs) + CLIP ViT-B/32 · SQLite FTS5 + sqlite-vec RRF · Spotlight Web UI + Live Watcher</p>
+
+<p align="center">
+  <a href="#why-searchy-img">Features</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#benchmarks">Benchmarks</a> ·
+  <a href="#building-from-source">Build</a> ·
+  <a href="https://github.com/jojin1709/searchy-img/issues">Issues</a>
+</p>
+
+<p align="center">Made in India 🇮🇳 by <a href="https://github.com/jojin1709">JOJIN JOHN</a> · <a href="https://github.com/sponsors/jojin1709">❤️ Sponsor me</a> · <a href="https://www.linkedin.com/in/jojin-john/">LinkedIn</a></p>
+
+---
+
+## Why searchy-img
+
+- **100% Local & Private** — Runs completely offline on your machine. No cloud APIs, no telemetry, no Electron bloat.
+- **Hybrid OCR + Visual Search (RRF)** — Combines exact prefix text matching (`ocrs` + SQLite FTS5) with semantic CLIP visual similarity (`Qdrant/clip-ViT-B-32` + `sqlite-vec`) via Reciprocal Rank Fusion.
+- **Incremental `blake3` Diffing** — Skips unchanged screenshots by `size + mtime`, reuses OCR + embeddings on rename/move, and prunes deleted files automatically.
+- **Live File Watcher (`notify`)** — Automatically detects new, renamed, or deleted screenshots (1.5s debounce) while keeping CLIP models warm in memory.
+- **Spotlight-Style Dark Web UI** — Zero-dependency embedded SPA (`http://localhost:7878`) with 150ms search-as-you-type, `Hybrid` / `Visual` / `OCR Text` mode pills, instant thumbnails, and a keyboard-navigable lightbox (`Reveal in Explorer`, `Copy Path`).
+
+---
 
 ## Architecture
 
-```text
-Folder Crawl (ignore + blake3 incremental diff)
-  ├── OCR Pipeline (ocrs + rten, rayon worker pool) ──► SQLite FTS5 (images_fts)
-  └── CLIP Vision (fastembed ViT-B/32, batched)      ──► sqlite-vec (images_vec, float[512])
-                                                              │
-Live Watcher (notify, 1.5s debounce) ─────────────────────────┤
-                                                              ▼
-Spotlight Web UI (axum + embedded SPA) ◄── Hybrid RRF Search (FTS5 + KNN)
+```mermaid
+flowchart LR
+    CRAWL["Crawler (ignore + blake3 diff)"] --> OCR["OCR Pool (ocrs + rten)"]
+    CRAWL --> CLIP["CLIP Vision (fastembed ViT-B/32)"]
+    OCR --> FTS["SQLite FTS5 (images_fts)"]
+    CLIP --> VEC["sqlite-vec (images_vec · float[512])"]
+    WATCH["Live Watcher (notify · 1.5s debounce)"] --> CRAWL
+    FTS --> RRF["Hybrid RRF Search"]
+    VEC --> RRF
+    RRF --> UI["Spotlight Web UI (axum · localhost:7878)"]
 ```
 
-- **Incremental Crawl & Diff**: Parallel directory walk (`ignore`), skips unchanged files by `size + mtime`, hashes modified/new files with `blake3`, reuses OCR + CLIP vectors on rename/move, and prunes deleted files.
-- **OCR**: `ocrs` + `rten` with per-worker `OcrEngine` (`thread_local! OnceCell`), downscaling images > 2400px.
-- **Visual Embeddings**: `fastembed` (`Qdrant/clip-ViT-B-32-vision` + `Qdrant/clip-ViT-B-32-text`) via ONNX Runtime (`ort-load-dynamic`).
-- **Hybrid Search**: Reciprocal Rank Fusion (`1 / (60 + fts_rank) + 1 / (60 + vec_rank)`) across Top-30 FTS5 prefix matches and Top-30 `sqlite-vec` KNN matches.
+---
 
 ## Quick Start
+
+Download the latest Windows installer (`searchy-img-setup.exe`) from [Releases](https://github.com/jojin1709/searchy-img/releases/latest), or run via CLI:
 
 ```powershell
 # Index a folder (incremental OCR + CLIP)
@@ -34,24 +72,50 @@ searchy-img search "settings window"
 searchy-img serve "C:\Users\YOU\Pictures\Screenshots" --port 7878
 ```
 
+---
+
 ## Benchmarks
 
 Measured on 296 Windows screenshots (1080p–4K PNGs):
-- **CLIP indexing**: `~14.1 img/s` (21.0s for 296 screenshots, batch size 16)
-- **Incremental no-op re-index**: `~12–15 ms`
-- **In-memory hybrid RRF search (`serve`)**: `~21 ms` per query
 
-## Building from Source (Windows GNU)
+| Operation | Result |
+| :--- | :--- |
+| **CLIP Visual Indexing** | `~14.1 img/s` (21.0s for 296 screenshots, batch size 16) |
+| **Incremental No-Op Re-Index** | `~12–15 ms` |
+| **In-Memory Hybrid RRF Search (`serve`)** | `~21 ms` per query |
 
-Requires Rust `stable-x86_64-pc-windows-gnu` (configured in `rust-toolchain.toml`) and MinGW-w64 `gcc`:
+---
+
+## Building from Source
+
+> **System Requirements:** Windows 10/11 (x64), Rust (`stable-x86_64-pc-windows-gnu` pinned in `rust-toolchain.toml`), and MinGW-w64 `gcc`.
 
 1. Place `onnxruntime.dll` (v1.24.4, `win-x64`) in `target/release/` alongside `searchy-img.exe`.
-2. Download OCR models into `models/`:
+2. Download the OCR models into `models/`:
    ```powershell
    curl.exe -L --create-dirs -o "models\text-detection.rten" "https://huggingface.co/robertknight/ocrs/resolve/main/text-detection-ssfbcj81.rten"
    curl.exe -L --create-dirs -o "models\text-recognition.rten" "https://huggingface.co/robertknight/ocrs/resolve/main/text-rec-checkpoint-s52qdbqt.rten"
    ```
-3. Build:
+3. Build release binary:
    ```powershell
    cargo build --release
    ```
+
+---
+
+## Sponsors
+
+<p align="center">
+  <strong>searchy-img</strong> is free and open for personal use. If it saved you time or you appreciate the engineering, consider sponsoring development!
+</p>
+
+<p align="center">
+  <a href="https://github.com/sponsors/jojin1709"><img src="https://img.shields.io/badge/Sponsor_on_GitHub-%E2%9D%A4-db61a2?style=for-the-badge&logo=githubsponsors&logoColor=white" alt="Sponsor on GitHub"></a>
+  <a href="https://buymeacoffee.com/jojin1709"><img src="https://img.shields.io/badge/Buy_me_a_coffee-%E2%98%95-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black" alt="Buy me a coffee"></a>
+</p>
+
+---
+
+<p align="center">
+  <sub>Developed by <strong>JOJIN JOHN</strong> · <a href="https://github.com/jojin1709">GitHub</a> · <a href="https://www.linkedin.com/in/jojin-john/">LinkedIn</a> · <a href="mailto:jojinn1709@gmail.com">jojinn1709@gmail.com</a></sub>
+</p>
