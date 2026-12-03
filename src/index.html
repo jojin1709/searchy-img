@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>searchy-img</title>
+<style>
+  :root {
+    --bg: #0b0d12;
+    --surface: #141821;
+    --surface-2: #1c2230;
+    --border: #262e40;
+    --text: #e8ecf4;
+    --muted: #8b95aa;
+    --accent: #6aa6ff;
+    --accent-bg: rgba(106, 166, 255, 0.14);
+    --ocr: #5be49b;
+    --ocr-bg: rgba(91, 228, 155, 0.12);
+    --vis: #c084fc;
+    --vis-bg: rgba(192, 132, 252, 0.14);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: rgba(11, 13, 18, 0.88);
+    backdrop-filter: blur(16px);
+    border-bottom: 1px solid var(--border);
+    padding: 18px 24px 14px;
+  }
+  .search-wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .search-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 16px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .search-row:focus-within {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(106, 166, 255, 0.18);
+  }
+  .search-icon {
+    color: var(--muted);
+    font-size: 18px;
+    user-select: none;
+  }
+  #q {
+    flex: 1;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text);
+    font-size: 17px;
+  }
+  #q::placeholder { color: var(--muted); }
+  .controls-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .pills {
+    display: flex;
+    gap: 8px;
+  }
+  .pill {
+    background: var(--surface);
+    color: var(--muted);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 14px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.12s;
+  }
+  .pill:hover { color: var(--text); border-color: #3a4661; }
+  .pill.active {
+    background: var(--accent-bg);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+  .status {
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .main {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 22px 24px 48px;
+  }
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 72px 16px;
+    font-size: 15px;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.12s, border-color 0.12s;
+  }
+  .card:hover {
+    transform: translateY(-2px);
+    border-color: #3e4b68;
+  }
+  .thumb-box {
+    aspect-ratio: 16 / 10;
+    background: #07090d;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+  .thumb-box img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .card-body {
+    padding: 11px 13px 13px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .fname {
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .badge {
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--surface-2);
+    color: var(--muted);
+  }
+  .badge.rrf { background: var(--accent-bg); color: var(--accent); }
+  .badge.ocr { background: var(--ocr-bg); color: var(--ocr); }
+  .badge.vis { background: var(--vis-bg); color: var(--vis); }
+  .snippet {
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--muted);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .snippet mark {
+    background: rgba(91, 228, 155, 0.24);
+    color: #b7ffd8;
+    border-radius: 3px;
+    padding: 0 2px;
+  }
+
+  /* Lightbox */
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(5, 7, 10, 0.9);
+    backdrop-filter: blur(8px);
+    display: none;
+    flex-direction: column;
+    padding: 20px;
+  }
+  .lightbox.open { display: flex; }
+  .lb-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 12px;
+  }
+  .lb-title {
+    font-size: 14px;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lb-actions {
+    display: flex;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .btn {
+    background: var(--surface-2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 7px 13px;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent-bg); color: var(--accent); border-color: var(--accent); }
+  .lb-img-wrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .lb-img-wrap img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border-radius: 8px;
+    box-shadow: 0 12px 48px rgba(0, 0, 0, 0.6);
+  }
+  .lb-foot {
+    padding-top: 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="search-wrap">
+      <div class="search-row">
+        <span class="search-icon">&#128269;</span>
+        <input id="q" type="search" placeholder="Search screenshots by text or visual concept..." autofocus autocomplete="off" />
+      </div>
+      <div class="controls-row">
+        <div class="pills">
+          <button class="pill active" data-mode="hybrid">Hybrid</button>
+          <button class="pill" data-mode="visual">Visual</button>
+          <button class="pill" data-mode="text">OCR Text</button>
+        </div>
+        <div class="status" id="status">Type to search</div>
+      </div>
+    </div>
+  </header>
+
+  <main class="main">
+    <div id="results" class="grid"></div>
+    <div id="empty" class="empty">Start typing to search your screenshots locally.</div>
+  </main>
+
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true">
+    <div class="lb-head">
+      <div class="lb-title" id="lb-path"></div>
+      <div class="lb-actions">
+        <button class="btn primary" id="lb-open">Reveal in Explorer</button>
+        <button class="btn" id="lb-copy">Copy Path</button>
+        <button class="btn" id="lb-close">Esc</button>
+      </div>
+    </div>
+    <div class="lb-img-wrap">
+      <img id="lb-img" alt="Screenshot preview" />
+    </div>
+    <div class="lb-foot">
+      <div id="lb-badges" class="badges"></div>
+      <div>Use &larr; / &rarr; to navigate, Esc to close</div>
+    </div>
+  </div>
+
+<script>
+  const qEl = document.getElementById('q');
+  const resultsEl = document.getElementById('results');
+  const emptyEl = document.getElementById('empty');
+  const statusEl = document.getElementById('status');
+  const pills = document.querySelectorAll('.pill');
+
+  const lb = document.getElementById('lightbox');
+  const lbImg = document.getElementById('lb-img');
+  const lbPath = document.getElementById('lb-path');
+  const lbBadges = document.getElementById('lb-badges');
+  const lbOpen = document.getElementById('lb-open');
+  const lbCopy = document.getElementById('lb-copy');
+  const lbClose = document.getElementById('lb-close');
+
+  let mode = 'hybrid';
+  let timer = null;
+  let items = [];
+  let activeIdx = -1;
+  let reqSeq = 0;
+
+  function escHtml(s) {
+    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function formatSnippet(s) {
+    if (!s) return '';
+    return escHtml(s).replace(/\[([^\]]+)\]/g, '<mark>$1</mark>');
+  }
+
+  function imgUrl(path) {
+    return '/api/image?path=' + encodeURIComponent(path);
+  }
+
+  function renderResults(list, elapsedMs) {
+    items = list;
+    resultsEl.innerHTML = '';
+    if (!qEl.value.trim()) {
+      emptyEl.textContent = 'Start typing to search your screenshots locally.';
+      emptyEl.style.display = 'block';
+      statusEl.textContent = 'Type to search';
+      return;
+    }
+    if (list.length === 0) {
+      emptyEl.textContent = 'No matching screenshots found.';
+      emptyEl.style.display = 'block';
+      statusEl.textContent = `0 results (${elapsedMs} ms)`;
+      return;
+    }
+    emptyEl.style.display = 'none';
+    statusEl.textContent = `${list.length} results (${elapsedMs} ms)`;
+
+    list.forEach((item, idx) => {
+      const card = document.createElement('div');
+      card.className = 'card';
+      card.onclick = () => openLightbox(idx);
+
+      const ocrBadge = item.ocr_rank ? `<span class="badge ocr">OCR #${item.ocr_rank}</span>` : '';
+      const visBadge = item.visual_rank ? `<span class="badge vis">Visual #${item.visual_rank}</span>` : '';
+      const snipHtml = item.snippet ? `<div class="snippet">${formatSnippet(item.snippet)}</div>` : '';
+
+      card.innerHTML = `
+        <div class="thumb-box"><img loading="lazy" src="${imgUrl(item.path)}" alt="${escHtml(item.filename)}" /></div>
+        <div class="card-body">
+          <div class="fname" title="${escHtml(item.path)}">${escHtml(item.filename)}</div>
+          <div class="badges">
+            <span class="badge rrf">RRF ${item.rrf_score.toFixed(4)}</span>
+            ${ocrBadge}
+            ${visBadge}
+          </div>
+          ${snipHtml}
+        </div>
+      `;
+      resultsEl.appendChild(card);
+    });
+  }
+
+  async function runSearch() {
+    const q = qEl.value.trim();
+    if (!q) {
+      renderResults([], 0);
+      return;
+    }
+    const seq = ++reqSeq;
+    const t0 = performance.now();
+    try {
+      const res = await fetch(`/api/search?q=${encodeURIComponent(q)}&mode=${encodeURIComponent(mode)}`);
+      const data = await res.json();
+      if (seq !== reqSeq) return;
+      renderResults(data, Math.round(performance.now() - t0));
+    } catch (e) {
+      if (seq !== reqSeq) return;
+      statusEl.textContent = 'Search error';
+    }
+  }
+
+  function scheduleSearch() {
+    clearTimeout(timer);
+    timer = setTimeout(runSearch, 150);
+  }
+
+  qEl.addEventListener('input', scheduleSearch);
+  pills.forEach(p => {
+    p.addEventListener('click', () => {
+      pills.forEach(x => x.classList.remove('active'));
+      p.classList.add('active');
+      mode = p.dataset.mode;
+      runSearch();
+    });
+  });
+
+  function openLightbox(idx) {
+    if (idx < 0 || idx >= items.length) return;
+    activeIdx = idx;
+    const item = items[idx];
+    lbImg.src = imgUrl(item.path);
+    lbPath.textContent = item.path;
+    const ocrBadge = item.ocr_rank ? `<span class="badge ocr">OCR #${item.ocr_rank}</span>` : '';
+    const visBadge = item.visual_rank ? `<span class="badge vis">Visual #${item.visual_rank}</span>` : '';
+    lbBadges.innerHTML = `<span class="badge rrf">RRF ${item.rrf_score.toFixed(4)}</span>${ocrBadge}${visBadge}`;
+    lb.classList.add('open');
+  }
+
+  function closeLightbox() {
+    lb.classList.remove('open');
+    activeIdx = -1;
+    qEl.focus();
+  }
+
+  lbClose.onclick = closeLightbox;
+  lb.addEventListener('click', (e) => {
+    if (e.target === lb || e.target.classList.contains('lb-img-wrap')) closeLightbox();
+  });
+
+  lbOpen.onclick = async () => {
+    if (activeIdx < 0) return;
+    await fetch('/api/open', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: items[activeIdx].path })
+    });
+  };
+
+  lbCopy.onclick = async () => {
+    if (activeIdx < 0) return;
+    await navigator.clipboard.writeText(items[activeIdx].path);
+    const prev = lbCopy.textContent;
+    lbCopy.textContent = 'Copied!';
+    setTimeout(() => { lbCopy.textContent = prev; }, 1200);
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (lb.classList.contains('open')) {
+      if (e.key === 'Escape') closeLightbox();
+      else if (e.key === 'ArrowRight' && activeIdx < items.length - 1) openLightbox(activeIdx + 1);
+      else if (e.key === 'ArrowLeft' && activeIdx > 0) openLightbox(activeIdx - 1);
+      else if (e.key === 'Enter') lbOpen.click();
+    } else {
+      if (e.key === 'Enter' && items.length > 0 && document.activeElement === qEl) {
+        openLightbox(0);
+      } else if (e.key === '/' && document.activeElement !== qEl) {
+        e.preventDefault();
+        qEl.focus();
+      }
+    }
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+/target
+*.db
+*.db-wal
+*.db-shm
+/models/*.rten
+onnxruntime.dll
+.fastembed_cache/
+searchy-img-setup.exe

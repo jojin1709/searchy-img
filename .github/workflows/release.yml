@@ -1,0 +1,59 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust GNU toolchain
+        uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable-x86_64-pc-windows-gnu
+
+      - name: Cache Cargo registry and build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Download ONNX Runtime 1.24.4 DLL
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path target\release | Out-Null
+          curl.exe -fL -o "$env:TEMP\ort.zip" "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/1.24.4/microsoft.ml.onnxruntime.1.24.4.nupkg"
+          Expand-Archive -Path "$env:TEMP\ort.zip" -DestinationPath "$env:TEMP\ort_ext" -Force
+          Copy-Item "$env:TEMP\ort_ext\runtimes\win-x64\native\onnxruntime.dll" "target\release\onnxruntime.dll" -Force
+          Remove-Item "$env:TEMP\ort.zip", "$env:TEMP\ort_ext" -Recurse -Force
+
+      - name: Download OCR models
+        shell: pwsh
+        run: |
+          curl.exe -fL --create-dirs -o "models\text-detection.rten" "https://huggingface.co/robertknight/ocrs/resolve/main/text-detection-ssfbcj81.rten"
+          curl.exe -fL --create-dirs -o "models\text-recognition.rten" "https://huggingface.co/robertknight/ocrs/resolve/main/text-rec-checkpoint-s52qdbqt.rten"
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Build Inno Setup installer
+        run: iscc installer.iss
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: searchy-img-setup
+          path: searchy-img-setup.exe
+
+      - name: Attach installer to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: searchy-img-setup.exe
