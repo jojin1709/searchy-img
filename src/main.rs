@@ -1,3 +1,5 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::env;
@@ -127,12 +129,48 @@ thread_local! {
     static THREAD_ENGINE: OnceCell<Result<OcrEngine, String>> = const { OnceCell::new() };
 }
 
+#[cfg(windows)]
+fn attach_parent_console() {
+    const ATTACH_PARENT_PROCESS: u32 = 0xFFFF_FFFF;
+    unsafe extern "system" {
+        fn AttachConsole(dw_process_id: u32) -> i32;
+    }
+    unsafe {
+        let _ = AttachConsole(ATTACH_PARENT_PROCESS);
+    }
+}
+
+fn default_screenshots_folder() -> Result<PathBuf> {
+    let userprofile = env::var("USERPROFILE").context("USERPROFILE environment variable not set")?;
+    let base = PathBuf::from(userprofile);
+    let onedrive = base.join("OneDrive").join("Pictures").join("Screenshots");
+    if onedrive.is_dir() {
+        return Ok(onedrive);
+    }
+    let standard = base.join("Pictures").join("Screenshots");
+    if standard.is_dir() {
+        return Ok(standard);
+    }
+    let pictures = base.join("Pictures");
+    if pictures.is_dir() {
+        return Ok(pictures);
+    }
+    Ok(base)
+}
+
+fn open_url_in_browser(url: &str) {
+    let _ = Command::new("explorer.exe").arg(url).spawn();
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        print_usage();
-        std::process::exit(1);
+        let folder = default_screenshots_folder()?;
+        return cmd_serve(&folder, DEFAULT_PORT, true);
     }
+
+    #[cfg(windows)]
+    attach_parent_console();
 
     match args[1].as_str() {
         "index" => {
@@ -152,12 +190,12 @@ fn main() -> Result<()> {
             cmd_search(&query, mode)
         }
         "serve" => {
-            if args.len() < 3 {
-                eprintln!("Usage: searchy-img serve <folder> [--port 7878]");
-                std::process::exit(1);
-            }
-            let (folder, port) = parse_serve_args(&args[2..])?;
-            cmd_serve(&folder, port)
+            let (folder, port) = if args.len() < 3 {
+                (default_screenshots_folder()?, DEFAULT_PORT)
+            } else {
+                parse_serve_args(&args[2..])?
+            };
+            cmd_serve(&folder, port, false)
         }
         _ => {
             print_usage();
@@ -168,9 +206,9 @@ fn main() -> Result<()> {
 
 fn print_usage() {
     eprintln!("Usage:");
-    eprintln!("  searchy-img index <folder>");
-    eprintln!("  searchy-img search <words> [--mode hybrid|visual|text]");
-    eprintln!("  searchy-img serve <folder> [--port 7878]");
+    eprintln!("  snaprecall index <folder>");
+    eprintln!("  snaprecall search <words> [--mode hybrid|visual|text]");
+    eprintln!("  snaprecall serve [folder] [--port 7878]");
 }
 
 fn parse_search_mode(val: &str) -> Result<SearchMode> {
@@ -236,17 +274,17 @@ fn app_data_dir() -> Option<PathBuf> {
     env::var("LOCALAPPDATA")
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .map(|base| PathBuf::from(base).join("searchy-img"))
+        .map(|base| PathBuf::from(base).join("SnapRecall"))
 }
 
 fn db_path() -> PathBuf {
-    if let Ok(val) = env::var("SEARCHY_DB")
+    if let Ok(val) = env::var("SNAPRECALL_DB").or_else(|_| env::var("SEARCHY_DB"))
         && !val.trim().is_empty()
     {
         return PathBuf::from(val);
     }
 
-    let local_db = PathBuf::from("searchy-img.db");
+    let local_db = PathBuf::from("snaprecall.db");
     if local_db.exists() {
         return local_db;
     }
@@ -255,9 +293,9 @@ fn db_path() -> PathBuf {
     let cwd_writable = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(".searchy_write_probe")
+        .open(".snaprecall_write_probe")
         .map(|_| {
-            let _ = std::fs::remove_file(".searchy_write_probe");
+            let _ = std::fs::remove_file(".snaprecall_write_probe");
             true
         })
         .unwrap_or(false);
@@ -268,7 +306,7 @@ fn db_path() -> PathBuf {
 
     if let Some(dir) = app_data_dir() {
         let _ = std::fs::create_dir_all(&dir);
-        return dir.join("searchy-img.db");
+        return dir.join("snaprecall.db");
     }
 
     local_db
@@ -1493,7 +1531,16 @@ fn is_relevant_event(ev: &notify::Result<notify::Event>) -> bool {
     event.paths.iter().any(|p| is_supported_image(p))
 }
 
-fn cmd_serve(folder: &Path, port: u16) -> Result<()> {
+fn cmd_serve(folder: &Path, port: u16, reuse_if_running: bool) -> Result<()> {
+    let addr = format!("127.0.0.1:{port}");
+    let url = format!("http://{addr}");
+
+    // If launched via double-click and already running on this port, just open the browser
+    if reuse_if_running && std::net::TcpListener::bind(&addr).is_err() {
+        open_url_in_browser(&url);
+        return Ok(());
+    }
+
     let conn = open_db()?;
     let db = Arc::new(Mutex::new(conn));
 
@@ -1521,11 +1568,11 @@ fn cmd_serve(folder: &Path, port: u16) -> Result<()> {
             .route("/api/open", post(handle_open))
             .with_state(state);
 
-        let addr = format!("127.0.0.1:{port}");
         let listener = tokio::net::TcpListener::bind(&addr)
             .await
             .with_context(|| format!("Failed to bind to {addr}"))?;
-        println!("Serving Spotlight UI at http://{addr}");
+        println!("Serving Spotlight UI at {url}");
+        open_url_in_browser(&url);
         axum::serve(listener, app).await?;
         Ok::<(), anyhow::Error>(())
     })?;

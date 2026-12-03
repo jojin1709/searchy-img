@@ -1,11 +1,11 @@
-#define MyAppName "SearchyImg"
+#define MyAppName "SnapRecall"
 #define MyAppVersion "0.1.0"
 #define MyAppPublisher "JOJIN JOHN"
 #define MyAppURL "https://github.com/jojin1709/searchy-img"
-#define MyAppExeName "searchy-img.exe"
+#define MyAppExeName "snaprecall.exe"
 
 [Setup]
-AppId={{8E6BB530-AAC0-4A79-89EF-4dea1dd91b73}
+AppId={{8E6BB530-AAC0-4A79-89EF-4DEA1DD91B73}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
@@ -15,7 +15,7 @@ AppUpdatesURL={#MyAppURL}/releases
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 OutputDir=.
-OutputBaseFilename=searchy-img-setup
+OutputBaseFilename=SnapRecall-Setup
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -29,7 +29,7 @@ ChangesEnvironment=yes
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
-Name: "addtopath"; Description: "Add SearchyImg to your user PATH"; Flags: checkedonce
+Name: "addtopath"; Description: "Add SnapRecall to your user PATH"; Flags: checkedonce
 
 [Files]
 Source: "target\release\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
@@ -38,14 +38,14 @@ Source: "models\text-detection.rten"; DestDir: "{app}\models"; Flags: ignorevers
 Source: "models\text-recognition.rten"; DestDir: "{app}\models"; Flags: ignoreversion
 
 [Icons]
-Name: "{group}\SearchyImg Spotlight"; Filename: "cmd.exe"; Parameters: "/c ""if exist ""%USERPROFILE%\OneDrive\Pictures\Screenshots"" (""{app}\{#MyAppExeName}"" serve ""%USERPROFILE%\OneDrive\Pictures\Screenshots"" --port 7878) else (""{app}\{#MyAppExeName}"" serve ""%USERPROFILE%\Pictures\Screenshots"" --port 7878)"""; WorkingDir: "{app}"
+Name: "{group}\SnapRecall"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"
 Name: "{group}\Uninstall {#MyAppName}"; Filename: "{uninstallexe}"
 
 [Registry]
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Tasks: addtopath; Check: NeedsAddPath(ExpandConstant('{app}'))
 
 [Run]
-Filename: "cmd.exe"; Parameters: "/c ""if exist ""%USERPROFILE%\OneDrive\Pictures\Screenshots"" (""{app}\{#MyAppExeName}"" serve ""%USERPROFILE%\OneDrive\Pictures\Screenshots"" --port 7878) else (""{app}\{#MyAppExeName}"" serve ""%USERPROFILE%\Pictures\Screenshots"" --port 7878)"""; Description: "Launch SearchyImg Spotlight Server (http://localhost:7878)"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "Launch SnapRecall (http://127.0.0.1:7878)"; Flags: nowait postinstall skipifsilent
 
 [Code]
 function NeedsAddPath(Param: string): boolean;

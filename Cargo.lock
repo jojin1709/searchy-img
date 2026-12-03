@@ -2657,28 +2657,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
-name = "searchy-img"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "axum",
- "blake3",
- "fastembed",
- "ignore",
- "image",
- "notify",
- "ocrs",
- "rayon",
- "rten",
- "rusqlite",
- "serde",
- "serde_json",
- "sqlite-vec",
- "tokio",
- "zerocopy",
-]
-
-[[package]]
 name = "security-framework"
 version = "3.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2818,6 +2796,28 @@ name = "smallvec"
 version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
+
+[[package]]
+name = "snaprecall"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "blake3",
+ "fastembed",
+ "ignore",
+ "image",
+ "notify",
+ "ocrs",
+ "rayon",
+ "rten",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sqlite-vec",
+ "tokio",
+ "zerocopy",
+]
 
 [[package]]
 name = "socket2"

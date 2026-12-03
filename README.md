@@ -1,4 +1,4 @@
-<h1 align="center">searchy-img</h1>
+<h1 align="center">SnapRecall</h1>
 
 <p align="center"><em>Instant, 100% offline screenshot search for Windows.</em></p>
 
@@ -17,7 +17,7 @@
 <p align="center">Pure Rust · 100% Offline · OCR (ocrs) + CLIP ViT-B/32 · SQLite FTS5 + sqlite-vec RRF · Spotlight Web UI + Live Watcher</p>
 
 <p align="center">
-  <a href="#why-searchy-img">Features</a> ·
+  <a href="#why-snaprecall">Features</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#benchmarks">Benchmarks</a> ·
@@ -29,13 +29,14 @@
 
 ---
 
-## Why searchy-img
+## Why SnapRecall
 
 - **100% Local & Private** — Runs completely offline on your machine. No cloud APIs, no telemetry, no Electron bloat.
+- **Native Windows App Experience** — Double-clicking `snaprecall.exe` launches silently without a console window, indexes your Screenshots folder, and opens the Spotlight UI in your browser.
 - **Hybrid OCR + Visual Search (RRF)** — Combines exact prefix text matching (`ocrs` + SQLite FTS5) with semantic CLIP visual similarity (`Qdrant/clip-ViT-B-32` + `sqlite-vec`) via Reciprocal Rank Fusion.
 - **Incremental `blake3` Diffing** — Skips unchanged screenshots by `size + mtime`, reuses OCR + embeddings on rename/move, and prunes deleted files automatically.
 - **Live File Watcher (`notify`)** — Automatically detects new, renamed, or deleted screenshots (1.5s debounce) while keeping CLIP models warm in memory.
-- **Spotlight-Style Dark Web UI** — Zero-dependency embedded SPA (`http://localhost:7878`) with 150ms search-as-you-type, `Hybrid` / `Visual` / `OCR Text` mode pills, instant thumbnails, and a keyboard-navigable lightbox (`Reveal in Explorer`, `Copy Path`).
+- **Spotlight-Style Dark Web UI** — Zero-dependency embedded SPA (`http://127.0.0.1:7878`) with 150ms search-as-you-type, `Hybrid` / `Visual` / `OCR Text` mode pills, instant thumbnails, and a keyboard-navigable lightbox (`Reveal in Explorer`, `Copy Path`).
 
 ---
 
@@ -50,26 +51,29 @@ flowchart LR
     WATCH["Live Watcher (notify · 1.5s debounce)"] --> CRAWL
     FTS --> RRF["Hybrid RRF Search"]
     VEC --> RRF
-    RRF --> UI["Spotlight Web UI (axum · localhost:7878)"]
+    RRF --> UI["Spotlight Web UI (axum · 127.0.0.1:7878)"]
 ```
 
 ---
 
 ## Quick Start
 
-Download the latest Windows installer (`searchy-img-setup.exe`) from [Releases](https://github.com/jojin1709/searchy-img/releases/latest), or run via CLI:
+Download the latest Windows installer (`SnapRecall-Setup.exe`) from [Releases](https://github.com/jojin1709/searchy-img/releases/latest), or run via CLI:
 
 ```powershell
-# Index a folder (incremental OCR + CLIP)
-searchy-img index "C:\Users\YOU\Pictures\Screenshots"
+# Launch SnapRecall (no args: indexes Screenshots & opens http://127.0.0.1:7878)
+snaprecall
+
+# Index a specific folder (incremental OCR + CLIP)
+snaprecall index "C:\Users\YOU\Pictures\Screenshots"
 
 # CLI search (hybrid by default, or --mode visual | text)
-searchy-img search "dark terminal code" --mode visual
-searchy-img search "settings" --mode text
-searchy-img search "settings window"
+snaprecall search "dark terminal code" --mode visual
+snaprecall search "settings" --mode text
+snaprecall search "settings window"
 
-# Start live watcher + Spotlight Web UI at http://localhost:7878
-searchy-img serve "C:\Users\YOU\Pictures\Screenshots" --port 7878
+# Start live watcher + Spotlight Web UI for a specific folder
+snaprecall serve "C:\Users\YOU\Pictures\Screenshots" --port 7878
 ```
 
 ---
@@ -90,7 +94,7 @@ Measured on 296 Windows screenshots (1080p–4K PNGs):
 
 > **System Requirements:** Windows 10/11 (x64), Rust (`stable-x86_64-pc-windows-gnu` pinned in `rust-toolchain.toml`), and MinGW-w64 `gcc`.
 
-1. Place `onnxruntime.dll` (v1.24.4, `win-x64`) in `target/release/` alongside `searchy-img.exe`.
+1. Place `onnxruntime.dll` (v1.24.4, `win-x64`) in `target/release/` alongside `snaprecall.exe`.
 2. Download the OCR models into `models/`:
    ```powershell
    curl.exe -L --create-dirs -o "models\text-detection.rten" "https://huggingface.co/robertknight/ocrs/resolve/main/text-detection-ssfbcj81.rten"
@@ -106,7 +110,7 @@ Measured on 296 Windows screenshots (1080p–4K PNGs):
 ## Sponsors
 
 <p align="center">
-  <strong>searchy-img</strong> is free and open for personal use. If it saved you time or you appreciate the engineering, consider sponsoring development!
+  <strong>SnapRecall</strong> is free and open for personal use. If it saved you time or you appreciate the engineering, consider sponsoring development!
 </p>
 
 <p align="center">
