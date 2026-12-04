@@ -127,17 +127,34 @@ struct IndexStats {
     total_elapsed: Duration,
 }
 
+#[derive(Clone, Serialize, Deserialize)]
+struct AppConfig {
+    folders: Vec<String>,
+    theme: String,
+}
+
 #[derive(Clone, Serialize)]
 struct ServerStatus {
     phase: String,
     message: String,
+    done: usize,
+    total: usize,
+    percent: u8,
+    rate: f64,
     indexed_count: usize,
+}
+
+enum WorkerCmd {
+    SyncNow,
+    ReloadFolders(Vec<PathBuf>),
 }
 
 struct AppState {
     db: Arc<Mutex<Connection>>,
     text_model: Arc<Mutex<Option<TextEmbedding>>>,
     status: Arc<Mutex<ServerStatus>>,
+    config: Arc<Mutex<AppConfig>>,
+    worker_tx: mpsc::Sender<WorkerCmd>,
 }
 
 thread_local! {
@@ -694,11 +711,53 @@ fn new_clip_text_model() -> Result<TextEmbedding> {
     .context("Failed to initialize CLIP TextEmbedding model")
 }
 
+fn config_path() -> PathBuf {
+    let local_cfg = PathBuf::from("snaprecall.config.json");
+    if local_cfg.exists() || Path::new("Cargo.toml").exists() {
+        return local_cfg;
+    }
+    if let Some(dir) = app_data_dir() {
+        let _ = std::fs::create_dir_all(&dir);
+        return dir.join("snaprecall.config.json");
+    }
+    local_cfg
+}
+
+fn load_config(default_folder: &Path) -> AppConfig {
+    let path = config_path();
+    if let Ok(bytes) = std::fs::read(&path)
+        && let Ok(cfg) = serde_json::from_slice::<AppConfig>(&bytes)
+    {
+        return cfg;
+    }
+    let norm = normalize_path(default_folder)
+        .unwrap_or_else(|_| default_folder.to_string_lossy().to_string());
+    let cfg = AppConfig {
+        folders: vec![norm],
+        theme: "dark".to_string(),
+    };
+    let _ = save_config(&cfg);
+    cfg
+}
+
+fn save_config(cfg: &AppConfig) -> Result<()> {
+    let path = config_path();
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let json = serde_json::to_string_pretty(cfg)?;
+    std::fs::write(&path, json)?;
+    Ok(())
+}
+
 fn index_folder_with_db(
     folder: &Path,
     db: &Mutex<Connection>,
     img_model_opt: Option<&mut ImageEmbedding>,
     show_progress: bool,
+    status_opt: Option<&Arc<Mutex<ServerStatus>>>,
 ) -> Result<IndexStats> {
     let total_t0 = Instant::now();
 
@@ -956,9 +1015,19 @@ fn index_folder_with_db(
                     }
                 }
 
+                let elapsed_s = ocr_t0.elapsed().as_secs_f64().max(0.001);
+                let rate = done as f64 / elapsed_s;
+                if let Some(st_lock) = status_opt {
+                    let pct = ((done * 100) / total_ocr.max(1)).min(100) as u8;
+                    let mut st = st_lock.lock().unwrap();
+                    st.phase = "ocr".to_string();
+                    st.message = format!("Reading text (OCR) from screenshots...");
+                    st.done = done;
+                    st.total = total_ocr;
+                    st.percent = pct;
+                    st.rate = rate;
+                }
                 if show_progress {
-                    let elapsed_s = ocr_t0.elapsed().as_secs_f64().max(0.001);
-                    let rate = done as f64 / elapsed_s;
                     print!("\rOCR {done}/{total_ocr} ({rate:.2} img/s)   ");
                     let _ = io::stdout().flush();
                 }
@@ -1039,9 +1108,19 @@ fn index_folder_with_db(
             }
 
             processed += batch.len();
+            let elapsed_s = clip_t0.elapsed().as_secs_f64().max(0.001);
+            let rate = processed as f64 / elapsed_s;
+            if let Some(st_lock) = status_opt {
+                let pct = ((processed * 100) / total_clip.max(1)).min(100) as u8;
+                let mut st = st_lock.lock().unwrap();
+                st.phase = "clip".to_string();
+                st.message = "Generating CLIP visual embeddings...".to_string();
+                st.done = processed;
+                st.total = total_clip;
+                st.percent = pct;
+                st.rate = rate;
+            }
             if show_progress {
-                let elapsed_s = clip_t0.elapsed().as_secs_f64().max(0.001);
-                let rate = processed as f64 / elapsed_s;
                 print!("\rCLIP {processed}/{total_clip} ({rate:.2} img/s)   ");
                 let _ = io::stdout().flush();
             }
@@ -1110,7 +1189,7 @@ fn print_index_summary(stats: &IndexStats) {
 fn cmd_index(folder: &Path) -> Result<()> {
     let conn = open_db()?;
     let db = Mutex::new(conn);
-    let stats = index_folder_with_db(folder, &db, None, true)?;
+    let stats = index_folder_with_db(folder, &db, None, true, None)?;
     print_index_summary(&stats);
     Ok(())
 }
@@ -1382,9 +1461,126 @@ async fn handle_logo() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "image/png")], LOGO_PNG)
 }
 
+#[derive(Serialize)]
+struct SettingsResponse {
+    folders: Vec<String>,
+    theme: String,
+    db_path: String,
+    indexed_count: usize,
+}
+
+#[derive(Deserialize)]
+struct SettingsUpdate {
+    folders: Vec<String>,
+    theme: String,
+}
+
+#[derive(Serialize)]
+struct PickFolderResponse {
+    path: Option<String>,
+}
+
 async fn handle_status(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     let st = state.status.lock().unwrap().clone();
     Json(st)
+}
+
+async fn handle_recent(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let conn = state.db.lock().unwrap();
+    let mut stmt = match conn.prepare(
+        "SELECT path FROM images ORDER BY mtime DESC LIMIT 24",
+    ) {
+        Ok(s) => s,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let rows = match stmt.query_map([], |row| row.get::<_, String>(0)) {
+        Ok(r) => r,
+        Err(e) => return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    };
+    let mut list = Vec::new();
+    for p in rows.flatten() {
+        let filename = Path::new(&p)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(&p)
+            .to_string();
+        list.push(SearchResult {
+            path: p,
+            filename,
+            rrf_score: 0.0,
+            ocr_rank: None,
+            visual_rank: None,
+            snippet: None,
+        });
+    }
+    (StatusCode::OK, Json(list)).into_response()
+}
+
+async fn handle_get_settings(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let cfg = state.config.lock().unwrap().clone();
+    let count: usize = {
+        let conn = state.db.lock().unwrap();
+        conn.query_row("SELECT COUNT(*) FROM images", [], |r| r.get::<_, i64>(0))
+            .unwrap_or(0) as usize
+    };
+    Json(SettingsResponse {
+        folders: cfg.folders,
+        theme: cfg.theme,
+        db_path: db_path().to_string_lossy().to_string(),
+        indexed_count: count,
+    })
+}
+
+async fn handle_post_settings(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<SettingsUpdate>,
+) -> impl IntoResponse {
+    let mut normalized = Vec::new();
+    for f in body.folders {
+        let p = PathBuf::from(f.trim());
+        if p.is_dir() {
+            let norm = normalize_path(&p).unwrap_or_else(|_| p.to_string_lossy().to_string());
+            if !normalized.contains(&norm) {
+                normalized.push(norm);
+            }
+        }
+    }
+    let theme = if body.theme == "light" {
+        "light".to_string()
+    } else {
+        "dark".to_string()
+    };
+
+    let new_cfg = AppConfig {
+        folders: normalized.clone(),
+        theme,
+    };
+    if let Err(e) = save_config(&new_cfg) {
+        return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
+    }
+    *state.config.lock().unwrap() = new_cfg;
+
+    let paths: Vec<PathBuf> = normalized.into_iter().map(PathBuf::from).collect();
+    let _ = state.worker_tx.send(WorkerCmd::ReloadFolders(paths));
+    StatusCode::OK.into_response()
+}
+
+async fn handle_pick_folder() -> impl IntoResponse {
+    let picked = tokio::task::spawn_blocking(|| {
+        rfd::FileDialog::new()
+            .set_title("Select Screenshot Folder")
+            .pick_folder()
+            .map(|p| normalize_path(&p).unwrap_or_else(|_| p.to_string_lossy().to_string()))
+    })
+    .await
+    .unwrap_or(None);
+
+    Json(PickFolderResponse { path: picked })
+}
+
+async fn handle_reindex(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    let _ = state.worker_tx.send(WorkerCmd::SyncNow);
+    StatusCode::OK.into_response()
 }
 
 async fn handle_search(
@@ -1600,69 +1796,6 @@ async fn handle_open(
     }
 }
 
-fn spawn_watcher_thread(folder: PathBuf, db: Arc<Mutex<Connection>>, mut img_model: ImageEmbedding) {
-    std::thread::spawn(move || {
-        let (tx, rx) = mpsc::channel::<notify::Result<notify::Event>>();
-        let mut watcher = match notify::recommended_watcher(tx) {
-            Ok(w) => w,
-            Err(e) => {
-                eprintln!("[Watcher] Failed to initialize watcher: {e}");
-                return;
-            }
-        };
-
-        if let Err(e) = watcher.watch(&folder, RecursiveMode::Recursive) {
-            eprintln!("[Watcher] Failed to watch {}: {e}", folder.display());
-            return;
-        }
-        println!("[Watcher] Watching {} for changes...", folder.display());
-
-        let debounce = Duration::from_millis(WATCHER_DEBOUNCE_MS);
-        loop {
-            let first = match rx.recv() {
-                Ok(ev) => ev,
-                Err(_) => break,
-            };
-
-            let mut relevant = is_relevant_event(&first);
-            loop {
-                match rx.recv_timeout(debounce) {
-                    Ok(ev) => {
-                        if is_relevant_event(&ev) {
-                            relevant = true;
-                        }
-                    }
-                    Err(mpsc::RecvTimeoutError::Timeout) => break,
-                    Err(mpsc::RecvTimeoutError::Disconnected) => return,
-                }
-            }
-
-            if !relevant {
-                continue;
-            }
-
-            match index_folder_with_db(&folder, &db, Some(&mut img_model), false) {
-                Ok(stats) => {
-                    let changed = stats.ocred + stats.reused + stats.clip_done + stats.pruned;
-                    if changed > 0 {
-                        println!(
-                            "[Watcher] Indexed {} OCR, {} CLIP, {} reused, {} pruned in {:.2?}",
-                            stats.ocred,
-                            stats.clip_done,
-                            stats.reused,
-                            stats.pruned,
-                            stats.total_elapsed
-                        );
-                    }
-                }
-                Err(e) => {
-                    eprintln!("[Watcher] Incremental index error: {e:#}");
-                }
-            }
-        }
-    });
-}
-
 fn is_relevant_event(ev: &notify::Result<notify::Event>) -> bool {
     let Ok(event) = ev else {
         return false;
@@ -1690,7 +1823,77 @@ fn load_window_icon() -> Option<Icon> {
     Icon::from_rgba(img.into_raw(), w, h).ok()
 }
 
-fn start_server_and_watcher(folder: PathBuf, port: u16) -> Result<tokio::runtime::Runtime> {
+fn prune_outside_folders(db: &Mutex<Connection>, folders: &[PathBuf]) -> Result<usize> {
+    let norm_roots: Vec<String> = folders
+        .iter()
+        .filter_map(|f| normalize_path(f).ok())
+        .collect();
+    let mut conn = db.lock().unwrap();
+    let all_paths: Vec<String> = {
+        let mut stmt = conn.prepare("SELECT path FROM images")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        rows.filter_map(|r| r.ok()).collect()
+    };
+    let mut pruned = 0usize;
+    let tx = conn.transaction()?;
+    {
+        let mut del_img = tx.prepare("DELETE FROM images WHERE path = ?1")?;
+        let mut del_fts = tx.prepare("DELETE FROM images_fts WHERE path = ?1")?;
+        let mut del_vec = tx.prepare("DELETE FROM images_vec WHERE path = ?1")?;
+        for path in all_paths {
+            let keep = norm_roots.iter().any(|root| is_under_root(&path, root));
+            if !keep {
+                del_img.execute(params![path])?;
+                del_fts.execute(params![path])?;
+                del_vec.execute(params![path])?;
+                pruned += 1;
+            }
+        }
+    }
+    tx.commit()?;
+    Ok(pruned)
+}
+
+fn sync_folders(
+    folders: &[PathBuf],
+    db: &Mutex<Connection>,
+    img_model: &mut ImageEmbedding,
+    status: &Arc<Mutex<ServerStatus>>,
+) {
+    let _ = prune_outside_folders(db, folders);
+    for folder in folders {
+        if !folder.is_dir() {
+            continue;
+        }
+        {
+            let mut st = status.lock().unwrap();
+            st.phase = "indexing".to_string();
+            st.message = format!("Scanning {}...", folder.display());
+            st.done = 0;
+            st.total = 0;
+            st.percent = 0;
+            st.rate = 0.0;
+        }
+        if let Err(e) = index_folder_with_db(folder, db, Some(img_model), true, Some(status)) {
+            eprintln!("[Indexer] Error scanning {}: {e:#}", folder.display());
+        }
+    }
+    let total_count: usize = {
+        let conn = db.lock().unwrap();
+        conn.query_row("SELECT COUNT(*) FROM images", [], |r| r.get::<_, i64>(0))
+            .unwrap_or(0) as usize
+    };
+    let mut st = status.lock().unwrap();
+    st.phase = "ready".to_string();
+    st.done = total_count;
+    st.total = total_count;
+    st.percent = 100;
+    st.rate = 0.0;
+    st.indexed_count = total_count;
+    st.message = format!("Ready · {total_count} screenshots indexed");
+}
+
+fn start_server_and_watcher(default_folder: PathBuf, port: u16) -> Result<tokio::runtime::Runtime> {
     let addr = format!("127.0.0.1:{port}");
     let conn = open_db()?;
     let initial_count: usize = conn
@@ -1698,21 +1901,29 @@ fn start_server_and_watcher(folder: PathBuf, port: u16) -> Result<tokio::runtime
         .unwrap_or(0) as usize;
     let db = Arc::new(Mutex::new(conn));
     let text_model: Arc<Mutex<Option<TextEmbedding>>> = Arc::new(Mutex::new(None));
+    let cfg = load_config(&default_folder);
+    let initial_folders: Vec<PathBuf> = cfg.folders.iter().map(PathBuf::from).collect();
+    let config = Arc::new(Mutex::new(cfg));
     let status = Arc::new(Mutex::new(ServerStatus {
         phase: "loading".to_string(),
         message: "Loading CLIP models (first run downloads ~600 MB)...".to_string(),
+        done: 0,
+        total: 0,
+        percent: 0,
+        rate: 0.0,
         indexed_count: initial_count,
     }));
+    let (worker_tx, worker_rx) = mpsc::channel::<WorkerCmd>();
 
     let state = Arc::new(AppState {
         db: db.clone(),
         text_model: text_model.clone(),
         status: status.clone(),
+        config,
+        worker_tx,
     });
 
-    let folder_bg = folder.clone();
     std::thread::spawn(move || {
-        println!("Loading CLIP models...");
         let mut img_model = match new_clip_image_model() {
             Ok(m) => m,
             Err(e) => {
@@ -1737,29 +1948,64 @@ fn start_server_and_watcher(folder: PathBuf, port: u16) -> Result<tokio::runtime
             }
         }
 
-        {
-            let mut st = status.lock().unwrap();
-            st.phase = "indexing".to_string();
-            st.message = format!("Indexing {}...", folder_bg.display());
-        }
-        println!("Running initial sync on {}...", folder_bg.display());
-        match index_folder_with_db(&folder_bg, &db, Some(&mut img_model), true) {
-            Ok(stats) => {
-                print_index_summary(&stats);
-                let mut st = status.lock().unwrap();
-                st.phase = "ready".to_string();
-                st.indexed_count = stats.images_found;
-                st.message = format!("Ready — {} screenshots indexed", stats.images_found);
-            }
-            Err(e) => {
-                let mut st = status.lock().unwrap();
-                st.phase = "error".to_string();
-                st.message = format!("Index error: {e:#}");
-                eprintln!("{}", st.message);
+        let mut active_folders = initial_folders;
+        sync_folders(&active_folders, &db, &mut img_model, &status);
+
+        let (fs_tx, fs_rx) = mpsc::channel::<notify::Result<notify::Event>>();
+        let mut watcher = notify::recommended_watcher(fs_tx).ok();
+        if let Some(w) = watcher.as_mut() {
+            for f in &active_folders {
+                if f.is_dir() {
+                    let _ = w.watch(f, RecursiveMode::Recursive);
+                }
             }
         }
 
-        spawn_watcher_thread(folder_bg, db, img_model);
+        let debounce = Duration::from_millis(WATCHER_DEBOUNCE_MS);
+        let mut pending_fs = false;
+        let mut last_fs = Instant::now();
+
+        loop {
+            if let Ok(cmd) = worker_rx.try_recv() {
+                match cmd {
+                    WorkerCmd::SyncNow => {
+                        sync_folders(&active_folders, &db, &mut img_model, &status);
+                    }
+                    WorkerCmd::ReloadFolders(new_folders) => {
+                        if let Some(w) = watcher.as_mut() {
+                            for f in &active_folders {
+                                let _ = w.unwatch(f);
+                            }
+                            for f in &new_folders {
+                                if f.is_dir() {
+                                    let _ = w.watch(f, RecursiveMode::Recursive);
+                                }
+                            }
+                        }
+                        active_folders = new_folders;
+                        sync_folders(&active_folders, &db, &mut img_model, &status);
+                    }
+                }
+                pending_fs = false;
+                continue;
+            }
+
+            match fs_rx.recv_timeout(Duration::from_millis(250)) {
+                Ok(ev) => {
+                    if is_relevant_event(&ev) {
+                        pending_fs = true;
+                        last_fs = Instant::now();
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    if pending_fs && last_fs.elapsed() >= debounce {
+                        pending_fs = false;
+                        sync_folders(&active_folders, &db, &mut img_model, &status);
+                    }
+                }
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
     });
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -1775,6 +2021,10 @@ fn start_server_and_watcher(folder: PathBuf, port: u16) -> Result<tokio::runtime
             .route("/favicon.ico", get(handle_favicon))
             .route("/logo.png", get(handle_logo))
             .route("/api/status", get(handle_status))
+            .route("/api/recent", get(handle_recent))
+            .route("/api/settings", get(handle_get_settings).post(handle_post_settings))
+            .route("/api/pick-folder", post(handle_pick_folder))
+            .route("/api/reindex", post(handle_reindex))
             .route("/api/search", get(handle_search))
             .route("/api/image", get(handle_image))
             .route("/api/open", post(handle_open))
