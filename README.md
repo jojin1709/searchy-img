@@ -9,6 +9,7 @@
 <p align="center"><em>A local hybrid OCR + CLIP visual screenshot search engine with a native dark-mode Spotlight desktop UI and live file watcher, built in pure Rust.</em></p>
 
 <p align="center">
+  <a href="https://jojin1709.github.io/searchy-img/"><img src="https://img.shields.io/badge/Website-jojin1709.github.io%2Fsearchy--img-007AFF?style=flat-square" alt="Website"></a>
   <a href="https://github.com/jojin1709/searchy-img/releases/latest"><img src="https://img.shields.io/github/v/release/jojin1709/searchy-img?style=flat-square&color=0A84FF" alt="Latest Release"></a>
   <a href="https://github.com/jojin1709/searchy-img/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/jojin1709/searchy-img/release.yml?style=flat-square&label=build" alt="Build"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Source--Available-30363d?style=flat-square" alt="License"></a>
@@ -22,6 +23,7 @@
 <p align="center">Pure Rust · 100% Offline · OCR (ocrs) + CLIP ViT-B/32 · SQLite FTS5 + sqlite-vec RRF · Native Windows Desktop App (tao + wry)</p>
 
 <p align="center">
+  <a href="https://jojin1709.github.io/searchy-img/">Website</a> ·
   <a href="#why-snaprecall">Features</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#quick-start">Quick Start</a> ·

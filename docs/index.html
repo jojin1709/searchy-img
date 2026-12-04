@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SnapRecall — Instant Offline Screenshot Search for Windows</title>
+<meta name="description" content="100% offline hybrid OCR + CLIP visual screenshot search engine for Windows, built in pure Rust by JOJIN JOHN." />
+<link rel="icon" type="image/png" href="assets/logo.png" />
+<style>
+  :root, [data-theme="light"] {
+    --bg: #F5F6F8;
+    --surface: #FFFFFF;
+    --surface-2: #EEF0F4;
+    --border: #E2E5EB;
+    --text: #111827;
+    --muted: #6B7280;
+    --accent: #007AFF;
+    --accent-hover: #0066D6;
+    --accent-soft: rgba(0, 122, 255, 0.10);
+    --green: #059669;
+    --green-soft: rgba(5, 150, 105, 0.10);
+    --amber: #D97706;
+    --amber-soft: rgba(217, 119, 6, 0.10);
+    --shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+    --nav-bg: rgba(245, 246, 248, 0.85);
+  }
+  [data-theme="dark"] {
+    --bg: #000000;
+    --surface: #0A0A0A;
+    --surface-2: #141414;
+    --border: #1F1F1F;
+    --text: #F5F5F7;
+    --muted: #8E8E93;
+    --accent: #0A84FF;
+    --accent-hover: #2994FF;
+    --accent-soft: rgba(10, 132, 255, 0.16);
+    --green: #30D158;
+    --green-soft: rgba(48, 209, 88, 0.14);
+    --amber: #FF9F0A;
+    --amber-soft: rgba(255, 159, 10, 0.14);
+    --shadow: 0 10px 30px rgba(0, 0, 0, 0.7);
+    --nav-bg: rgba(0, 0, 0, 0.85);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Segoe UI Variable", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Inter, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    line-height: 1.6;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  /* Nav */
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 30;
+    background: var(--nav-bg);
+    backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--border);
+  }
+  .nav-inner {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 12px 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 17px;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .brand img { width: 28px; height: 28px; border-radius: 7px; }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .nav-links a { color: var(--muted); }
+  .nav-links a:hover { color: var(--text); text-decoration: none; }
+  .theme-toggle {
+    background: var(--surface);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .theme-toggle:hover { border-color: var(--accent); }
+
+  /* Container */
+  .container {
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 0 24px;
+  }
+
+  /* Hero */
+  .hero {
+    text-align: center;
+    padding: 68px 0 52px;
+  }
+  .hero-logo {
+    width: 96px;
+    height: 96px;
+    border-radius: 22px;
+    box-shadow: var(--shadow);
+    margin-bottom: 20px;
+  }
+  .pill-tag {
+    display: inline-block;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12.5px;
+    font-weight: 600;
+    padding: 5px 13px;
+    border-radius: 999px;
+    margin-bottom: 16px;
+  }
+  .hero h1 {
+    margin: 0 0 14px;
+    font-size: clamp(32px, 5vw, 48px);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.15;
+  }
+  .hero p {
+    max-width: 640px;
+    margin: 0 auto 28px;
+    font-size: 17px;
+    color: var(--muted);
+  }
+  .cta-row {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 12px 22px;
+    border-radius: 11px;
+    font-size: 14.5px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    text-decoration: none;
+    transition: transform 0.12s, border-color 0.12s, background 0.12s;
+  }
+  .btn:hover { transform: translateY(-1px); border-color: var(--accent); text-decoration: none; }
+  .btn.primary {
+    background: var(--accent);
+    color: #FFFFFF;
+    border-color: var(--accent);
+    box-shadow: 0 6px 20px rgba(0, 122, 255, 0.28);
+  }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .sub-meta {
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+
+  /* Stats */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+    gap: 14px;
+    margin: 24px 0 56px;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 20px;
+    text-align: center;
+    box-shadow: var(--shadow);
+  }
+  .stat-val {
+    font-size: 24px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+  .stat-lbl {
+    font-size: 13px;
+    color: var(--muted);
+  }
+
+  /* Sections */
+  section { padding: 40px 0; }
+  .sec-head {
+    margin-bottom: 24px;
+  }
+  .sec-head h2 {
+    margin: 0 0 6px;
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+  .sec-head p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 15px;
+  }
+
+  .grid-3 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+    gap: 16px;
+  }
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    box-shadow: var(--shadow);
+  }
+  .card-tag {
+    display: inline-block;
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    padding: 3px 8px;
+    border-radius: 6px;
+    margin-bottom: 10px;
+  }
+  .tag-blue { background: var(--accent-soft); color: var(--accent); }
+  .tag-green { background: var(--green-soft); color: var(--green); }
+  .tag-amber { background: var(--amber-soft); color: var(--amber); }
+  .card h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+  .card p { margin: 0; font-size: 14px; color: var(--muted); }
+
+  /* Code block */
+  pre {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px 20px;
+    overflow-x: auto;
+    font-family: "Cascadia Code", Consolas, monospace;
+    font-size: 13.5px;
+    line-height: 1.65;
+    box-shadow: var(--shadow);
+  }
+
+  /* Sponsor & Footer */
+  .sponsor-box {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 32px 24px;
+    text-align: center;
+    box-shadow: var(--shadow);
+  }
+  .sponsor-box h2 { margin: 0 0 10px; font-size: 22px; }
+  .sponsor-box p { max-width: 560px; margin: 0 auto 20px; color: var(--muted); font-size: 14.5px; }
+
+  footer {
+    border-top: 1px solid var(--border);
+    margin-top: 48px;
+    padding: 28px 0 40px;
+    text-align: center;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .footer-links {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-top: 10px;
+  }
+</style>
+</head>
+<body>
+  <nav class="nav">
+    <div class="nav-inner">
+      <a class="brand" href="#">
+        <img src="assets/logo.png" alt="SnapRecall Logo" />
+        <span>SnapRecall</span>
+      </a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#cli">CLI</a>
+        <a href="#privacy">Privacy &amp; License</a>
+        <a href="#sponsor">Sponsor</a>
+        <button class="theme-toggle" id="theme-btn">AMOLED Dark</button>
+      </div>
+    </div>
+  </nav>
+
+  <main class="container">
+    <header class="hero">
+      <img class="hero-logo" src="assets/logo.png" alt="SnapRecall" />
+      <div><span class="pill-tag">v0.2.0 &middot; Windows 10/11 (x64) &middot; Pure Rust</span></div>
+      <h1>Find any screenshot in milliseconds.</h1>
+      <p>
+        SnapRecall combines local <strong>OCR text recognition</strong> and <strong>CLIP visual understanding</strong> in a fast, native Windows desktop app. 100% offline, zero telemetry, zero cloud.
+      </p>
+      <div class="cta-row">
+        <a class="btn primary" href="https://github.com/jojin1709/searchy-img/releases/latest/download/SnapRecall-Setup.exe">
+          Download SnapRecall-Setup.exe
+        </a>
+        <a class="btn" href="https://github.com/jojin1709/searchy-img/releases/latest">
+          Release Notes
+        </a>
+        <a class="btn" href="https://github.com/jojin1709/searchy-img">
+          View on GitHub
+        </a>
+      </div>
+      <div class="sub-meta">Free for personal use &middot; ~23.8 MB installer &middot; Built by <strong>JOJIN JOHN</strong></div>
+    </header>
+
+    <div class="stats">
+      <div class="stat-card">
+        <div class="stat-val">~21 ms</div>
+        <div class="stat-lbl">In-memory hybrid RRF search</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">14.1 img/s</div>
+        <div class="stat-lbl">CLIP ViT-B/32 indexing speed</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">~12 ms</div>
+        <div class="stat-lbl">Incremental no-op re-index</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-val">100%</div>
+        <div class="stat-lbl">Offline &amp; local SQLite storage</div>
+      </div>
+    </div>
+
+    <section id="features">
+      <div class="sec-head">
+        <h2>Built for speed and privacy</h2>
+        <p>Everything runs locally on your CPU using Rust, SQLite FTS5, and sqlite-vec.</p>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <span class="card-tag tag-blue">Hybrid RRF</span>
+          <h3>OCR + Visual Search</h3>
+          <p>Search by exact text you saw on screen (<code>ocrs</code> + FTS5) or by visual concept like <em>"dark terminal code"</em> (CLIP ViT-B/32 + <code>sqlite-vec</code>), fused with Reciprocal Rank Fusion.</p>
+        </div>
+        <div class="card">
+          <span class="card-tag tag-green">Native App</span>
+          <h3>Light &amp; AMOLED Dark</h3>
+          <p>Native desktop window powered by <code>tao</code> + <code>wry</code> with zero browser tabs, clean Light mode by default, true <code>#000000</code> AMOLED Dark mode, and instant exit with zero background RAM usage.</p>
+        </div>
+        <div class="card">
+          <span class="card-tag tag-amber">Smart Watcher</span>
+          <h3>Folder Picker &amp; Live Sync</h3>
+          <p>Choose which folders to index in Settings with the native Windows folder picker. A 1.5s-debounced <code>notify</code> watcher + <code>blake3</code> diffing keeps your index fresh automatically.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="cli">
+      <div class="sec-head">
+        <h2>CLI Quick Start</h2>
+        <p>Use the native desktop app or drive SnapRecall directly from PowerShell.</p>
+      </div>
+<pre><code># Launch native SnapRecall desktop app
+snaprecall
+
+# Index a folder incrementally (OCR + CLIP)
+snaprecall index "C:\Users\YOU\Pictures\Screenshots"
+
+# Search from the terminal (hybrid, --mode visual, or --mode text)
+snaprecall search "dark terminal code" --mode visual
+snaprecall search "settings" --mode text
+snaprecall search "settings window"</code></pre>
+    </section>
+
+    <section id="privacy">
+      <div class="sec-head">
+        <h2>Privacy, Security &amp; License</h2>
+        <p>Designed to keep your personal screenshots strictly on your machine.</p>
+      </div>
+      <div class="grid-3">
+        <div class="card">
+          <span class="card-tag tag-green">Privacy</span>
+          <h3>Zero Telemetry</h3>
+          <p>No analytics, no crash uploads, no cloud APIs. Data is stored locally in <code>%LOCALAPPDATA%\SnapRecall\snaprecall.db</code>. <a href="https://github.com/jojin1709/searchy-img/blob/master/PRIVACY.md">Read PRIVACY.md</a></p>
+        </div>
+        <div class="card">
+          <span class="card-tag tag-blue">Security</span>
+          <h3>Loopback &amp; Allowlisted</h3>
+          <p>Internal UI server binds strictly to <code>127.0.0.1</code> and validates every image/open request against indexed SQLite paths. <a href="https://github.com/jojin1709/searchy-img/blob/master/SECURITY.md">Read SECURITY.md</a></p>
+        </div>
+        <div class="card">
+          <span class="card-tag tag-amber">License</span>
+          <h3>Source-Available</h3>
+          <p>Free to download and run the official <code>.exe</code> for personal use. Copying, forking for reuse, or redistribution is strictly prohibited. <a href="https://github.com/jojin1709/searchy-img/blob/master/LICENSE">Read LICENSE</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="sponsor">
+      <div class="sponsor-box">
+        <h2>Support SnapRecall</h2>
+        <p>
+          SnapRecall is free for personal use. If it saved you time or you appreciate the engineering, consider supporting development or connecting!
+        </p>
+        <div class="cta-row" style="margin-bottom:0;">
+          <a class="btn primary" href="https://github.com/sponsors/jojin1709">Sponsor on GitHub &#10084;</a>
+          <a class="btn" href="https://buymeacoffee.com/jojin1709">Buy Me a Coffee &#9749;</a>
+          <a class="btn" href="https://www.linkedin.com/in/jojin-john/">Connect on LinkedIn</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container">
+      <div>Made in India &#127470;&#127475; by <strong>JOJIN JOHN</strong> &middot; Copyright &copy; 2026 All Rights Reserved.</div>
+      <div class="footer-links">
+        <a href="https://github.com/jojin1709/searchy-img">GitHub</a>
+        <a href="https://www.linkedin.com/in/jojin-john/">LinkedIn</a>
+        <a href="https://github.com/sponsors/jojin1709">Sponsor</a>
+        <a href="mailto:jojinn1709@gmail.com">jojinn1709@gmail.com</a>
+        <a href="https://github.com/jojin1709/searchy-img/blob/master/LICENSE">License</a>
+        <a href="https://github.com/jojin1709/searchy-img/blob/master/PRIVACY.md">Privacy</a>
+        <a href="https://github.com/jojin1709/searchy-img/blob/master/SECURITY.md">Security</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    const btn = document.getElementById('theme-btn');
+    function setTheme(t) {
+      document.documentElement.setAttribute('data-theme', t);
+      btn.textContent = t === 'dark' ? 'Light Mode' : 'AMOLED Dark';
+      localStorage.setItem('snaprecall_docs_theme', t);
+    }
+    const saved = localStorage.getItem('snaprecall_docs_theme');
+    if (saved === 'dark' || saved === 'light') setTheme(saved);
+    btn.onclick = () => {
+      const cur = document.documentElement.getAttribute('data-theme');
+      setTheme(cur === 'dark' ? 'light' : 'dark');
+    };
+  </script>
+</body>
+</html>
