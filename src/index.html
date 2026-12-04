@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -7,22 +7,22 @@
 <link rel="icon" type="image/x-icon" href="/favicon.ico" />
 <style>
   :root, [data-theme="dark"] {
-    --bg: #111317;
-    --surface: #181B20;
-    --surface-2: #21252C;
-    --surface-hover: #272C35;
-    --border: #2C313A;
-    --text: #F3F4F6;
-    --muted: #9CA3AF;
+    --bg: #000000;
+    --surface: #0A0A0A;
+    --surface-2: #121212;
+    --surface-hover: #1A1A1A;
+    --border: #1F1F1F;
+    --text: #F5F5F7;
+    --muted: #8E8E93;
     --accent: #0A84FF;
-    --accent-soft: rgba(10, 132, 255, 0.14);
-    --ocr: #10B981;
-    --ocr-soft: rgba(16, 185, 129, 0.14);
-    --vis: #F59E0B;
-    --vis-soft: rgba(245, 158, 11, 0.14);
-    --danger: #EF4444;
-    --shadow: 0 8px 28px rgba(0, 0, 0, 0.35);
-    --topbar-bg: rgba(17, 19, 23, 0.86);
+    --accent-soft: rgba(10, 132, 255, 0.16);
+    --ocr: #30D158;
+    --ocr-soft: rgba(48, 209, 88, 0.14);
+    --vis: #FF9F0A;
+    --vis-soft: rgba(255, 159, 10, 0.14);
+    --danger: #FF453A;
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.7);
+    --topbar-bg: rgba(0, 0, 0, 0.88);
   }
   [data-theme="light"] {
     --bg: #F4F5F7;
@@ -459,6 +459,45 @@
     justify-content: space-between;
     gap: 12px;
   }
+  .settings-tabs {
+    display: flex;
+    gap: 6px;
+    padding: 10px 20px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .s-tab {
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+  .s-tab.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+  .s-pane { display: none; flex-direction: column; gap: 18px; }
+  .s-pane.active { display: flex; }
+  .legal-box {
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--muted);
+    max-height: 160px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+  }
+  .link-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
   .settings-foot {
     display: flex;
     justify-content: flex-end;
@@ -539,38 +578,88 @@
         <h2>Settings</h2>
         <button class="btn" id="close-settings">&times;</button>
       </div>
+      <div class="settings-tabs">
+        <button class="s-tab active" data-pane="pane-general">General</button>
+        <button class="s-tab" data-pane="pane-about">About, Legal &amp; Credits</button>
+      </div>
       <div class="settings-body">
-        <div class="setting-group">
-          <div class="setting-row">
-            <div>
-              <div class="setting-label">Watched Folders</div>
-              <div class="setting-sub">Only screenshots inside these folders are indexed and watched.</div>
+        <div id="pane-general" class="s-pane active">
+          <div class="setting-group">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Watched Folders</div>
+                <div class="setting-sub">Only screenshots inside these folders are indexed and watched.</div>
+              </div>
+              <button class="btn primary" id="add-folder">+ Add Folder</button>
             </div>
-            <button class="btn primary" id="add-folder">+ Add Folder</button>
+            <div id="folder-list" class="folder-list"></div>
           </div>
-          <div id="folder-list" class="folder-list"></div>
+
+          <div class="setting-group">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Appearance</div>
+                <div class="setting-sub">Light mode by default, or true AMOLED Black</div>
+              </div>
+              <div class="segmented">
+                <button class="pill theme-btn active" data-theme="light">Light</button>
+                <button class="pill theme-btn" data-theme="dark">AMOLED Dark</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Index Database</div>
+                <div id="db-info" class="setting-sub">Local SQLite + vector store</div>
+              </div>
+              <button class="btn" id="reindex-btn">Re-index Now</button>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">Software Updates</div>
+                <div id="update-info" class="setting-sub">Current version: v0.2.0</div>
+              </div>
+              <div style="display:flex;gap:8px;">
+                <button class="btn" id="check-update-btn">Check for Updates</button>
+                <button class="btn primary" id="install-update-btn" style="display:none;">Install Update</button>
+              </div>
+            </div>
+          </div>
         </div>
 
-        <div class="setting-group">
-          <div class="setting-row">
-            <div>
-              <div class="setting-label">Appearance</div>
-              <div class="setting-sub">Choose Light or Dark theme</div>
-            </div>
-            <div class="segmented">
-              <button class="pill theme-btn" data-theme="dark">Dark</button>
-              <button class="pill theme-btn" data-theme="light">Light</button>
+        <div id="pane-about" class="s-pane">
+          <div class="setting-group">
+            <div class="setting-label">Developer</div>
+            <div class="setting-sub">Developed by <strong>JOJIN JOHN</strong> &middot; Made in India &#127470;&#127475;</div>
+            <div class="link-row">
+              <button class="btn primary" onclick="openExternal('https://www.linkedin.com/in/jojin-john/')">Connect on LinkedIn</button>
+              <button class="btn" onclick="openExternal('https://github.com/jojin1709/searchy-img')">GitHub</button>
+              <button class="btn" onclick="openExternal('https://github.com/sponsors/jojin1709')">Sponsor &#10084;</button>
             </div>
           </div>
-        </div>
 
-        <div class="setting-group">
-          <div class="setting-row">
-            <div>
-              <div class="setting-label">Index Database</div>
-              <div id="db-info" class="setting-sub">Local SQLite + vector store</div>
+          <div class="setting-group">
+            <div class="setting-row">
+              <div class="setting-label">Legal &amp; Policies</div>
+              <div class="segmented">
+                <button class="pill legal-btn active" data-legal="license">License</button>
+                <button class="pill legal-btn" data-legal="privacy">Privacy</button>
+                <button class="pill legal-btn" data-legal="terms">Terms</button>
+              </div>
             </div>
-            <button class="btn" id="reindex-btn">Re-index Now</button>
+            <div id="legal-text" class="legal-box"></div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-label">Thanks &amp; Open-Source Credits</div>
+            <div class="setting-sub">
+              Powered by <strong>ocrs</strong> &amp; <strong>rten</strong> (Robert Knight), <strong>fastembed</strong> &amp; <strong>CLIP ViT-B/32</strong> (Qdrant), <strong>sqlite-vec</strong> (Alex Garcia), <strong>rusqlite</strong>, <strong>axum</strong>, <strong>tokio</strong>, <strong>tao</strong>, <strong>wry</strong>, and <strong>rfd</strong>.
+            </div>
           </div>
         </div>
       </div>
@@ -618,8 +707,33 @@
   let activeIdx = -1;
   let reqSeq = 0;
   let currentFolders = [];
-  let currentTheme = 'dark';
+  let currentTheme = 'light';
   let lastPhase = '';
+  let pendingDownloadUrl = null;
+
+  const LEGAL_DOCS = {
+    license: `SnapRecall Proprietary Source-Available License
+Copyright (c) 2026 JOJIN JOHN. All Rights Reserved.
+
+You may download and run official SnapRecall executables strictly for personal, non-commercial use. You may NOT copy, fork for reuse, modify, or redistribute this code or its binaries without written permission. Unauthorized copying or redistribution will result in DMCA takedown notices and legal action.`,
+    privacy: `Privacy Policy (100% Offline)
+- Zero Telemetry: SnapRecall collects no analytics, crash reports, or usage data.
+- Local Processing: All OCR, CLIP embeddings, and SQLite/vector searches run locally on your CPU. Your screenshots never leave your PC.
+- Storage: Index data is stored locally in %LOCALAPPDATA%\\SnapRecall\\snaprecall.db.
+- Loopback Only: The internal UI server binds strictly to 127.0.0.1.`,
+    terms: `Terms of Use
+- SnapRecall is provided "AS IS" without warranty of any kind.
+- You are responsible for the folders you choose to index.
+- Checking for updates queries GitHub Releases (github.com/jojin1709/searchy-img) only when you click "Check for Updates".`
+  };
+
+  function openExternal(url) {
+    fetch('/api/open-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url })
+    });
+  }
 
   function escHtml(s) {
     return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -846,11 +960,76 @@
       const res = await fetch('/api/settings');
       const data = await res.json();
       currentFolders = data.folders || [];
-      applyTheme(data.theme || 'dark');
+      applyTheme(data.theme || 'light');
       dbInfoEl.textContent = `${data.indexed_count} screenshots · ${data.db_path}`;
+      document.getElementById('update-info').textContent = `Current version: v${data.version || '0.2.0'}`;
       renderFolders();
     } catch (_) {}
   }
+
+  // Settings tabs & legal viewer
+  document.querySelectorAll('.s-tab').forEach(tab => {
+    tab.onclick = () => {
+      document.querySelectorAll('.s-tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.s-pane').forEach(p => p.classList.remove('active'));
+      tab.classList.add('active');
+      document.getElementById(tab.dataset.pane).classList.add('active');
+    };
+  });
+  const legalTextEl = document.getElementById('legal-text');
+  legalTextEl.textContent = LEGAL_DOCS.license;
+  document.querySelectorAll('.legal-btn').forEach(btn => {
+    btn.onclick = () => {
+      document.querySelectorAll('.legal-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      legalTextEl.textContent = LEGAL_DOCS[btn.dataset.legal] || '';
+    };
+  });
+
+  // Update checker
+  const checkUpdateBtn = document.getElementById('check-update-btn');
+  const installUpdateBtn = document.getElementById('install-update-btn');
+  const updateInfoEl = document.getElementById('update-info');
+
+  checkUpdateBtn.onclick = async () => {
+    checkUpdateBtn.disabled = true;
+    checkUpdateBtn.textContent = 'Checking...';
+    try {
+      const res = await fetch('/api/check-update');
+      if (!res.ok) throw new Error();
+      const info = await res.json();
+      if (info.update_available && info.download_url) {
+        pendingDownloadUrl = info.download_url;
+        updateInfoEl.textContent = `Update available: v${info.latest_version} (current v${info.current_version})`;
+        installUpdateBtn.style.display = 'inline-block';
+      } else {
+        updateInfoEl.textContent = `You are up to date (v${info.current_version})`;
+        installUpdateBtn.style.display = 'none';
+      }
+    } catch (_) {
+      updateInfoEl.textContent = 'Could not reach GitHub Releases.';
+    } finally {
+      checkUpdateBtn.disabled = false;
+      checkUpdateBtn.textContent = 'Check for Updates';
+    }
+  };
+
+  installUpdateBtn.onclick = async () => {
+    if (!pendingDownloadUrl) return;
+    installUpdateBtn.disabled = true;
+    installUpdateBtn.textContent = 'Downloading...';
+    updateInfoEl.textContent = 'Downloading SnapRecall-Setup.exe...';
+    const res = await fetch('/api/install-update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ download_url: pendingDownloadUrl })
+    });
+    if (!res.ok) {
+      installUpdateBtn.disabled = false;
+      installUpdateBtn.textContent = 'Install Update';
+      updateInfoEl.textContent = 'Update download failed.';
+    }
+  };
 
   async function saveSettings() {
     await fetch('/api/settings', {

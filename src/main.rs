@@ -48,6 +48,7 @@ const MODEL_BASE_URL: &str = "https://huggingface.co/robertknight/ocrs/resolve/m
 const INDEX_HTML: &str = include_str!("index.html");
 const ICON_ICO: &[u8] = include_bytes!("../assets/icon.ico");
 const LOGO_PNG: &[u8] = include_bytes!("../docs/assets/logo.png");
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const SKIP_DIRS: &[&str] = &[
     "node_modules",
@@ -734,7 +735,7 @@ fn load_config(default_folder: &Path) -> AppConfig {
         .unwrap_or_else(|_| default_folder.to_string_lossy().to_string());
     let cfg = AppConfig {
         folders: vec![norm],
-        theme: "dark".to_string(),
+        theme: "light".to_string(),
     };
     let _ = save_config(&cfg);
     cfg
@@ -1467,6 +1468,7 @@ struct SettingsResponse {
     theme: String,
     db_path: String,
     indexed_count: usize,
+    version: String,
 }
 
 #[derive(Deserialize)]
@@ -1528,6 +1530,7 @@ async fn handle_get_settings(State(state): State<Arc<AppState>>) -> impl IntoRes
         theme: cfg.theme,
         db_path: db_path().to_string_lossy().to_string(),
         indexed_count: count,
+        version: APP_VERSION.to_string(),
     })
 }
 
@@ -1576,6 +1579,122 @@ async fn handle_pick_folder() -> impl IntoResponse {
     .unwrap_or(None);
 
     Json(PickFolderResponse { path: picked })
+}
+
+#[derive(Deserialize)]
+struct OpenUrlBody {
+    url: String,
+}
+
+#[derive(Serialize)]
+struct UpdateCheckResponse {
+    current_version: String,
+    latest_version: String,
+    update_available: bool,
+    download_url: Option<String>,
+    release_url: String,
+}
+
+#[derive(Deserialize)]
+struct InstallUpdateBody {
+    download_url: String,
+}
+
+fn parse_semver(v: &str) -> (u32, u32, u32) {
+    let trimmed = v.trim().trim_start_matches('v');
+    let mut parts = trimmed.split('.').map(|s| s.parse::<u32>().unwrap_or(0));
+    (
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+        parts.next().unwrap_or(0),
+    )
+}
+
+async fn handle_open_url(Json(body): Json<OpenUrlBody>) -> impl IntoResponse {
+    if !body.url.starts_with("https://") {
+        return (StatusCode::BAD_REQUEST, "Invalid URL").into_response();
+    }
+    open_url_in_browser(&body.url);
+    StatusCode::OK.into_response()
+}
+
+async fn handle_check_update() -> impl IntoResponse {
+    let res = tokio::task::spawn_blocking(|| -> Result<UpdateCheckResponse> {
+        let mut resp = ureq::get("https://api.github.com/repos/jojin1709/searchy-img/releases/latest")
+            .header("User-Agent", "SnapRecall")
+            .header("Accept", "application/vnd.github+json")
+            .call()
+            .context("Failed to reach GitHub Releases API")?;
+        let json: serde_json::Value = resp.body_mut().read_json()?;
+
+        let tag = json["tag_name"].as_str().unwrap_or(APP_VERSION);
+        let latest = tag.trim_start_matches('v').to_string();
+        let release_url = json["html_url"]
+            .as_str()
+            .unwrap_or("https://github.com/jojin1709/searchy-img/releases/latest")
+            .to_string();
+
+        let mut download_url = None;
+        if let Some(assets) = json["assets"].as_array() {
+            for a in assets {
+                if let Some(name) = a["name"].as_str()
+                    && name.eq_ignore_ascii_case("SnapRecall-Setup.exe")
+                {
+                    download_url = a["browser_download_url"].as_str().map(|s| s.to_string());
+                    break;
+                }
+            }
+        }
+
+        let update_available = parse_semver(&latest) > parse_semver(APP_VERSION);
+        Ok(UpdateCheckResponse {
+            current_version: APP_VERSION.to_string(),
+            latest_version: latest,
+            update_available,
+            download_url,
+            release_url,
+        })
+    })
+    .await;
+
+    match res {
+        Ok(Ok(info)) => (StatusCode::OK, Json(info)).into_response(),
+        Ok(Err(e)) => (StatusCode::BAD_GATEWAY, format!("{e:#}")).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
+}
+
+async fn handle_install_update(Json(body): Json<InstallUpdateBody>) -> impl IntoResponse {
+    if !body.download_url.starts_with("https://github.com/jojin1709/searchy-img/")
+        && !body.download_url.starts_with("https://objects.githubusercontent.com/")
+    {
+        return (StatusCode::BAD_REQUEST, "Untrusted download URL").into_response();
+    }
+
+    let res = tokio::task::spawn_blocking(move || -> Result<PathBuf> {
+        let mut resp = ureq::get(&body.download_url)
+            .header("User-Agent", "SnapRecall")
+            .call()
+            .context("Failed to download installer")?;
+        let bytes = resp.body_mut().read_to_vec()?;
+        let out_path = env::temp_dir().join("SnapRecall-Setup.exe");
+        std::fs::write(&out_path, bytes)?;
+        Command::new(&out_path).spawn()?;
+        Ok(out_path)
+    })
+    .await;
+
+    match res {
+        Ok(Ok(_)) => {
+            std::thread::spawn(|| {
+                std::thread::sleep(Duration::from_millis(500));
+                std::process::exit(0);
+            });
+            StatusCode::OK.into_response()
+        }
+        Ok(Err(e)) => (StatusCode::BAD_GATEWAY, format!("{e:#}")).into_response(),
+        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
+    }
 }
 
 async fn handle_reindex(State(state): State<Arc<AppState>>) -> impl IntoResponse {
@@ -2025,6 +2144,9 @@ fn start_server_and_watcher(default_folder: PathBuf, port: u16) -> Result<tokio:
             .route("/api/settings", get(handle_get_settings).post(handle_post_settings))
             .route("/api/pick-folder", post(handle_pick_folder))
             .route("/api/reindex", post(handle_reindex))
+            .route("/api/open-url", post(handle_open_url))
+            .route("/api/check-update", get(handle_check_update))
+            .route("/api/install-update", post(handle_install_update))
             .route("/api/search", get(handle_search))
             .route("/api/image", get(handle_image))
             .route("/api/open", post(handle_open))
@@ -2046,19 +2168,21 @@ fn cmd_gui(folder: &Path, port: u16) -> Result<()> {
         None
     };
 
+    let initial_theme = load_config(folder).theme;
+    let is_dark = initial_theme == "dark";
     let event_loop = EventLoop::new();
     let window = WindowBuilder::new()
         .with_title("SnapRecall")
         .with_inner_size(LogicalSize::new(1180.0, 780.0))
         .with_min_inner_size(LogicalSize::new(720.0, 520.0))
-        .with_theme(Some(Theme::Dark))
+        .with_theme(Some(if is_dark { Theme::Dark } else { Theme::Light }))
         .with_window_icon(load_window_icon())
         .build(&event_loop)?;
 
     let mut web_ctx = WebContext::new(webview_data_dir());
     let _webview = WebViewBuilder::new_with_web_context(&mut web_ctx)
         .with_url(&url)
-        .with_background_color((11, 13, 18, 255))
+        .with_background_color(if is_dark { (0, 0, 0, 255) } else { (244, 245, 247, 255) })
         .build(&window)?;
 
     event_loop.run(move |event, _, control_flow| {

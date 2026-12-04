@@ -1,5 +1,5 @@
 #define MyAppName "SnapRecall"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.2.0"
 #define MyAppPublisher "JOJIN JOHN"
 #define MyAppURL "https://github.com/jojin1709/searchy-img"
 #define MyAppExeName "snaprecall.exe"
