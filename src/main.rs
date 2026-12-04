@@ -2193,6 +2193,7 @@ fn cmd_gui(folder: &Path, port: u16) -> Result<()> {
         } = event
         {
             *control_flow = ControlFlow::Exit;
+            std::process::exit(0);
         }
     });
 }
