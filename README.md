@@ -37,11 +37,11 @@
 ## Why SnapRecall
 
 - **100% Local & Private** — Runs completely offline on your machine. No cloud APIs, no telemetry, no Electron bloat.
-- **Native Windows App Experience** — Double-clicking `snaprecall.exe` opens a native desktop window (`tao` + `wry` WebView2) with no console window and no browser tabs, while indexing your Screenshots folder in the background.
+- **Native Windows App Experience** — Double-clicking `snaprecall.exe` opens a native desktop window (`tao` + `wry` WebView2) with no console window and no browser tabs, exits cleanly with zero background RAM usage when closed, and includes a Light mode (default) + true AMOLED Black dark mode.
 - **Hybrid OCR + Visual Search (RRF)** — Combines exact prefix text matching (`ocrs` + SQLite FTS5) with semantic CLIP visual similarity (`Qdrant/clip-ViT-B-32` + `sqlite-vec`) via Reciprocal Rank Fusion.
 - **Incremental `blake3` Diffing** — Skips unchanged screenshots by `size + mtime`, reuses OCR + embeddings on rename/move, and prunes deleted files automatically.
-- **Live File Watcher (`notify`)** — Automatically detects new, renamed, or deleted screenshots (1.5s debounce) while keeping CLIP models warm in memory.
-- **Spotlight-Style Dark UI** — Zero-dependency embedded UI with 150ms search-as-you-type, `Hybrid` / `Visual` / `OCR Text` mode pills, instant thumbnails, and a keyboard-navigable lightbox (`Reveal in Explorer`, `Copy Path`).
+- **Live File Watcher & Folder Picker** — Choose watched folders in **Settings** using the native Windows folder picker (`rfd`), with live indexing progress (`%` + `img/s`) and 1.5s-debounced auto-indexing (`notify`).
+- **In-App Updater & Spotlight UI** — Zero-dependency embedded UI with recent screenshots, 150ms search-as-you-type, `Hybrid` / `Visual` / `OCR Text` mode pills, keyboard-navigable lightbox (`Reveal in Explorer`, `Copy Path`), and one-click updates from GitHub Releases.
 
 ---
 
