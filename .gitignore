@@ -2,6 +2,7 @@
 *.db
 *.db-wal
 *.db-shm
+*.config.json
 /models/*.rten
 onnxruntime.dll
 .fastembed_cache/
