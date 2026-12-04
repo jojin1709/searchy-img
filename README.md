@@ -6,7 +6,7 @@
 
 <p align="center"><em>Instant, 100% offline screenshot search for Windows.</em></p>
 
-<p align="center"><em>A local hybrid OCR + CLIP visual screenshot search engine with a dark-mode Spotlight Web UI and live file watcher, built in pure Rust.</em></p>
+<p align="center"><em>A local hybrid OCR + CLIP visual screenshot search engine with a native dark-mode Spotlight desktop UI and live file watcher, built in pure Rust.</em></p>
 
 <p align="center">
   <a href="https://github.com/jojin1709/searchy-img/releases/latest"><img src="https://img.shields.io/github/v/release/jojin1709/searchy-img?style=flat-square&color=0A84FF" alt="Latest Release"></a>
@@ -19,7 +19,7 @@
   <a href="https://github.com/sponsors/jojin1709"><img src="https://img.shields.io/github/sponsors/jojin1709?style=social&label=Sponsor" alt="GitHub Sponsors"></a>
 </p>
 
-<p align="center">Pure Rust · 100% Offline · OCR (ocrs) + CLIP ViT-B/32 · SQLite FTS5 + sqlite-vec RRF · Spotlight Web UI + Live Watcher</p>
+<p align="center">Pure Rust · 100% Offline · OCR (ocrs) + CLIP ViT-B/32 · SQLite FTS5 + sqlite-vec RRF · Native Windows Desktop App (tao + wry)</p>
 
 <p align="center">
   <a href="#why-snaprecall">Features</a> ·
@@ -37,11 +37,11 @@
 ## Why SnapRecall
 
 - **100% Local & Private** — Runs completely offline on your machine. No cloud APIs, no telemetry, no Electron bloat.
-- **Native Windows App Experience** — Double-clicking `snaprecall.exe` launches silently without a console window, indexes your Screenshots folder, and opens the Spotlight UI in your browser.
+- **Native Windows App Experience** — Double-clicking `snaprecall.exe` opens a native desktop window (`tao` + `wry` WebView2) with no console window and no browser tabs, while indexing your Screenshots folder in the background.
 - **Hybrid OCR + Visual Search (RRF)** — Combines exact prefix text matching (`ocrs` + SQLite FTS5) with semantic CLIP visual similarity (`Qdrant/clip-ViT-B-32` + `sqlite-vec`) via Reciprocal Rank Fusion.
 - **Incremental `blake3` Diffing** — Skips unchanged screenshots by `size + mtime`, reuses OCR + embeddings on rename/move, and prunes deleted files automatically.
 - **Live File Watcher (`notify`)** — Automatically detects new, renamed, or deleted screenshots (1.5s debounce) while keeping CLIP models warm in memory.
-- **Spotlight-Style Dark Web UI** — Zero-dependency embedded SPA (`http://127.0.0.1:7878`) with 150ms search-as-you-type, `Hybrid` / `Visual` / `OCR Text` mode pills, instant thumbnails, and a keyboard-navigable lightbox (`Reveal in Explorer`, `Copy Path`).
+- **Spotlight-Style Dark UI** — Zero-dependency embedded UI with 150ms search-as-you-type, `Hybrid` / `Visual` / `OCR Text` mode pills, instant thumbnails, and a keyboard-navigable lightbox (`Reveal in Explorer`, `Copy Path`).
 
 ---
 
@@ -56,7 +56,7 @@ flowchart LR
     WATCH["Live Watcher (notify · 1.5s debounce)"] --> CRAWL
     FTS --> RRF["Hybrid RRF Search"]
     VEC --> RRF
-    RRF --> UI["Spotlight Web UI (axum · 127.0.0.1:7878)"]
+    RRF --> UI["Native Desktop App (tao + wry · WebView2)"]
 ```
 
 ---
@@ -66,7 +66,7 @@ flowchart LR
 Download the latest Windows installer (`SnapRecall-Setup.exe`) from [Releases](https://github.com/jojin1709/searchy-img/releases/latest), or run via CLI:
 
 ```powershell
-# Launch SnapRecall (no args: indexes Screenshots & opens http://127.0.0.1:7878)
+# Launch native SnapRecall desktop app (no args: indexes Screenshots & opens native window)
 snaprecall
 
 # Index a specific folder (incremental OCR + CLIP)
@@ -77,7 +77,7 @@ snaprecall search "dark terminal code" --mode visual
 snaprecall search "settings" --mode text
 snaprecall search "settings window"
 
-# Start live watcher + Spotlight Web UI for a specific folder
+# Optional: run headless HTTP server + open in browser
 snaprecall serve "C:\Users\YOU\Pictures\Screenshots" --port 7878
 ```
 
