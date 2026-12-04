@@ -18,7 +18,9 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sqlite-vec = "0.1.6"
+tao = "0.38"
 tokio = { version = "1", features = ["full"] }
+wry = "0.58"
 zerocopy = "0.8"
 
 [profile.dev.package."*"]

@@ -28,6 +28,11 @@ use rayon::prelude::*;
 use rten::Model;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
+use tao::dpi::LogicalSize;
+use tao::event::{Event, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoop};
+use tao::window::{Icon, Theme, WindowBuilder};
+use wry::{WebContext, WebViewBuilder};
 use zerocopy::IntoBytes;
 
 const MAX_IMAGE_DIM: u32 = 2400;
@@ -176,7 +181,7 @@ fn main() -> Result<()> {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
         let folder = default_screenshots_folder()?;
-        return cmd_serve(&folder, DEFAULT_PORT, true);
+        return cmd_gui(&folder, DEFAULT_PORT);
     }
 
     #[cfg(windows)]
@@ -185,7 +190,7 @@ fn main() -> Result<()> {
     match args[1].as_str() {
         "index" => {
             if args.len() < 3 {
-                eprintln!("Usage: searchy-img index <folder>");
+                eprintln!("Usage: snaprecall index <folder>");
                 std::process::exit(1);
             }
             let folder = PathBuf::from(&args[2]);
@@ -193,7 +198,7 @@ fn main() -> Result<()> {
         }
         "search" => {
             if args.len() < 3 {
-                eprintln!("Usage: searchy-img search <words> [--mode hybrid|visual|text]");
+                eprintln!("Usage: snaprecall search <words> [--mode hybrid|visual|text]");
                 std::process::exit(1);
             }
             let (query, mode) = parse_search_args(&args[2..])?;
@@ -207,6 +212,14 @@ fn main() -> Result<()> {
             };
             cmd_serve(&folder, port, false)
         }
+        "gui" => {
+            let (folder, port) = if args.len() < 3 {
+                (default_screenshots_folder()?, DEFAULT_PORT)
+            } else {
+                parse_serve_args(&args[2..])?
+            };
+            cmd_gui(&folder, port)
+        }
         _ => {
             print_usage();
             std::process::exit(1);
@@ -216,6 +229,7 @@ fn main() -> Result<()> {
 
 fn print_usage() {
     eprintln!("Usage:");
+    eprintln!("  snaprecall              (launch native SnapRecall desktop app)");
     eprintln!("  snaprecall index <folder>");
     eprintln!("  snaprecall search <words> [--mode hybrid|visual|text]");
     eprintln!("  snaprecall serve [folder] [--port 7878]");
@@ -1662,16 +1676,22 @@ fn is_relevant_event(ev: &notify::Result<notify::Event>) -> bool {
     event.paths.iter().any(|p| is_supported_image(p))
 }
 
-fn cmd_serve(folder: &Path, port: u16, reuse_if_running: bool) -> Result<()> {
+fn webview_data_dir() -> Option<PathBuf> {
+    app_data_dir().map(|d| {
+        let p = d.join("webview2");
+        let _ = std::fs::create_dir_all(&p);
+        p
+    })
+}
+
+fn load_window_icon() -> Option<Icon> {
+    let img = image::load_from_memory(LOGO_PNG).ok()?.into_rgba8();
+    let (w, h) = img.dimensions();
+    Icon::from_rgba(img.into_raw(), w, h).ok()
+}
+
+fn start_server_and_watcher(folder: PathBuf, port: u16) -> Result<tokio::runtime::Runtime> {
     let addr = format!("127.0.0.1:{port}");
-    let url = format!("http://{addr}");
-
-    // If launched via double-click and already running on this port, just open the browser
-    if reuse_if_running && std::net::TcpListener::bind(&addr).is_err() {
-        open_url_in_browser(&url);
-        return Ok(());
-    }
-
     let conn = open_db()?;
     let initial_count: usize = conn
         .query_row("SELECT COUNT(*) FROM images", [], |r| r.get::<_, i64>(0))
@@ -1690,7 +1710,7 @@ fn cmd_serve(folder: &Path, port: u16, reuse_if_running: bool) -> Result<()> {
         status: status.clone(),
     });
 
-    let folder_bg = folder.to_path_buf();
+    let folder_bg = folder.clone();
     std::thread::spawn(move || {
         println!("Loading CLIP models...");
         let mut img_model = match new_clip_image_model() {
@@ -1743,7 +1763,13 @@ fn cmd_serve(folder: &Path, port: u16, reuse_if_running: bool) -> Result<()> {
     });
 
     let rt = tokio::runtime::Runtime::new()?;
-    rt.block_on(async move {
+    let std_listener = std::net::TcpListener::bind(&addr)
+        .with_context(|| format!("Failed to bind to {addr}"))?;
+    std_listener.set_nonblocking(true)?;
+
+    rt.spawn(async move {
+        let listener = tokio::net::TcpListener::from_std(std_listener)
+            .expect("Failed to convert TcpListener");
         let app = axum::Router::new()
             .route("/", get(handle_root))
             .route("/favicon.ico", get(handle_favicon))
@@ -1753,15 +1779,64 @@ fn cmd_serve(folder: &Path, port: u16, reuse_if_running: bool) -> Result<()> {
             .route("/api/image", get(handle_image))
             .route("/api/open", post(handle_open))
             .with_state(state);
+        let _ = axum::serve(listener, app).await;
+    });
 
-        let listener = tokio::net::TcpListener::bind(&addr)
-            .await
-            .with_context(|| format!("Failed to bind to {addr}"))?;
-        println!("Serving Spotlight UI at {url}");
+    Ok(rt)
+}
+
+fn cmd_gui(folder: &Path, port: u16) -> Result<()> {
+    let addr = format!("127.0.0.1:{port}");
+    let url = format!("http://{addr}");
+
+    // Keep background server runtime alive if we're the first instance
+    let _rt = if std::net::TcpListener::bind(&addr).is_ok() {
+        Some(start_server_and_watcher(folder.to_path_buf(), port)?)
+    } else {
+        None
+    };
+
+    let event_loop = EventLoop::new();
+    let window = WindowBuilder::new()
+        .with_title("SnapRecall")
+        .with_inner_size(LogicalSize::new(1180.0, 780.0))
+        .with_min_inner_size(LogicalSize::new(720.0, 520.0))
+        .with_theme(Some(Theme::Dark))
+        .with_window_icon(load_window_icon())
+        .build(&event_loop)?;
+
+    let mut web_ctx = WebContext::new(webview_data_dir());
+    let _webview = WebViewBuilder::new_with_web_context(&mut web_ctx)
+        .with_url(&url)
+        .with_background_color((11, 13, 18, 255))
+        .build(&window)?;
+
+    event_loop.run(move |event, _, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        if let Event::WindowEvent {
+            event: WindowEvent::CloseRequested,
+            ..
+        } = event
+        {
+            *control_flow = ControlFlow::Exit;
+        }
+    });
+}
+
+fn cmd_serve(folder: &Path, port: u16, reuse_if_running: bool) -> Result<()> {
+    let addr = format!("127.0.0.1:{port}");
+    let url = format!("http://{addr}");
+
+    if reuse_if_running && std::net::TcpListener::bind(&addr).is_err() {
         open_url_in_browser(&url);
-        axum::serve(listener, app).await?;
-        Ok::<(), anyhow::Error>(())
-    })?;
+        return Ok(());
+    }
 
+    let rt = start_server_and_watcher(folder.to_path_buf(), port)?;
+    println!("Serving Spotlight UI at {url}");
+    open_url_in_browser(&url);
+    rt.block_on(async {
+        std::future::pending::<()>().await;
+    });
     Ok(())
 }
